@@ -24,10 +24,11 @@ Trước khi viết bất kỳ dòng mã nào:
 1. **Cập nhật Schema Database**:
    - Nếu tính năng cần thêm bảng hoặc cột mới, mở [`packages/database/prisma/schema.prisma`](file:///c:/Workspace/salon_v4/packages/database/prisma/schema.prisma).
    - Đảm bảo có đủ khóa chính UUID, khóa ngoại, `created_at`, `updated_at`, `deleted_at` và index phù hợp theo [`.agents/rules/database_rule.md`](file:///c:/Workspace/salon_v4/.agents/rules/database_rule.md).
-   - Sinh migration:
+   - Sinh migration theo đúng quy trình của skill `salon-db-migration` (backup → `migrate dev --create-only` → đọc `migration.sql` → `migrate dev`):
      ```bash
-     pnpm --filter @salon/database exec prisma migrate dev --name add_<feature_name>
-     pnpm --filter @salon/database exec prisma generate
+     pnpm --filter @salon/database exec prisma migrate dev --create-only --name add_<feature_name>
+     # đọc migration.sql vừa sinh, rồi:
+     pnpm --filter @salon/database exec prisma migrate dev
      ```
 2. **Khai báo Shared Types**:
    - Cập nhật các interface DTO, request/response types tại [`packages/shared-types`](file:///c:/Workspace/salon_v4/packages/shared-types).

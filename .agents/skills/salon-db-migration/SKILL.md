@@ -26,28 +26,31 @@ Trước khi mở file `packages/database/prisma/schema.prisma`:
 
 ## 2. Quy Trình Chạy Migration Trên Môi Trường Phát Triển
 
+DB làm việc là Postgres local `salon_v4_local` (Supabase cũ đã hỏng). Đặt `DATABASE_URL` và `DIRECT_DATABASE_URL` trỏ local trước mọi lệnh — xem `CLAUDE.md` mục 3.
+
+0. **Backup DB local** bằng `pg_dump` ra `D:/WorkSpace/web-project/db-backups/`.
 1. **Thực hiện chỉnh sửa** trong file `packages/database/prisma/schema.prisma`.
-2. **Tạo và áp dụng migration**:
-   Mở terminal tại thư mục gốc dự án và chạy:
+2. **Tạo migration nhưng chưa áp**:
    ```bash
-   pnpm --filter @salon/database exec prisma migrate dev --name <ten_thay_doi_ngan_gon>
+   pnpm --filter @salon/database exec prisma migrate dev --create-only --name <ten_thay_doi_ngan_gon>
    ```
-   *Ví dụ:* `pnpm --filter @salon/database exec prisma migrate dev --name add_employee_commission`
-3. **Sinh lại Prisma Client**:
+   *Ví dụ:* `... migrate dev --create-only --name add_employee_commission`
+3. **Đọc file SQL vừa sinh** trong `packages/database/prisma/migrations/<thời_gian>_<tên>/migration.sql`. Có `DROP`, đổi kiểu cột, hoặc thêm cột bắt buộc không có default → hỏi người dùng trước khi áp. File báo "This is an empty migration" → xóa thư mục đó.
+4. **Áp lên DB local** (tự sinh lại Prisma Client; dừng backend trước để tránh lỗi `EPERM`):
    ```bash
-   pnpm --filter @salon/database exec prisma generate
+   pnpm --filter @salon/database exec prisma migrate dev
    ```
-4. **Kiểm tra file SQL sinh ra**:
-   Vào thư mục `packages/database/prisma/migrations/` kiểm tra file SQL vừa sinh để chắc chắn rằng không vô tình làm mất cột (DROP COLUMN) hoặc mất dữ liệu hiện có.
+   Nếu lệnh báo drift và đòi **reset** → trả lời **không**; reset xóa sạch dữ liệu.
+5. **Commit** cả `schema.prisma` và thư mục migration mới.
 
 ---
 
 ## 3. Cập Nhật Dữ Liệu Mẫu (Seed Data)
 
 1. Nếu tính năng mới yêu cầu dữ liệu mẫu khởi đầu (vai trò mặc định, cấu hình hệ thống, dịch vụ mẫu), cập nhật file [`packages/database/prisma/seed.ts`](file:///c:/Workspace/salon_v4/packages/database/prisma/seed.ts).
-2. Chạy lệnh seed để nạp dữ liệu:
+2. ⚠️ `db:seed` (`seed.ts`) **xóa toàn bộ rồi tạo lại** dữ liệu mẫu — không chạy trên DB đang có dữ liệu cần giữ. Dữ liệu hệ thống cần thêm an toàn (chỉ thêm khi thiếu) đặt vào `prisma/seed-system-data.ts` và chạy:
    ```bash
-   pnpm --filter @salon/database db:seed
+   pnpm --filter @salon/database db:seed:system
    ```
 
 ---
@@ -63,5 +66,5 @@ Sau khi Prisma Client được cập nhật:
 ## 5. Những Điều Tuyệt Đối Tránh (Safety Rules)
 
 - ❌ **KHÔNG** chỉnh sửa file migration đã release hoặc đã commit trước đó.
-- ❌ **KHÔNG** chạy lệnh `prisma db push` trên môi trường có dữ liệu thật (lệnh này có thể xóa bảng không báo trước).
+- ❌ **KHÔNG** dùng `prisma db push` (đổi DB mà không để lại migration) và **KHÔNG** `prisma migrate reset`.
 - ❌ **KHÔNG** import Prisma Client trực tiếp vào bất kỳ gói frontend nào ngoài `apps/backend-api`.

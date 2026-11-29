@@ -285,6 +285,7 @@ Mỗi PR: chạy trên DB local → typecheck 3 app → gọi thử API liên qu
 
 1. Tạo project Supabase mới; lấy chuỗi kết nối pooler (`DATABASE_URL`, cổng 6543, `?pgbouncer=true`) và direct (`DIRECT_DATABASE_URL`, cổng 5432) → cập nhật `.env` (không commit).
 2. Dựng schema từ chuỗi migration: `npx prisma migrate deploy` (không dùng `db push`, không dùng `migrate dev`).
-3. Dữ liệu khởi tạo: `npx tsx prisma/seed-system-data.ts` (gói SaaS, Super Admin, cấu hình hệ thống). **Không** chạy `prisma/seed.ts` (dữ liệu mẫu, xóa rồi tạo lại) trên môi trường thật.
-4. Nếu cần chuyển dữ liệu từ local lên: `pg_dump --data-only` từ local → `pg_restore` vào Supabase (sau khi schema đã dựng xong), rồi kiểm tra số dòng các bảng chính.
+3. Chọn **một** trong hai cách nạp dữ liệu (không làm cả hai — sẽ trùng khóa):
+   - **DB trống:** `npx tsx prisma/seed-system-data.ts` (Super Admin, cấu hình hệ thống). Lưu ý: script này **chưa** tạo gói SaaS (`saas_plans` hiện chỉ có trong `seed.ts`) và còn chèn nhật ký/thông báo mẫu — cần bổ sung gói và bỏ dữ liệu mẫu trước khi dùng cho môi trường thật. **Không** chạy `prisma/seed.ts` (xóa rồi tạo lại) trên môi trường thật.
+   - **Chuyển dữ liệu từ local:** sau `migrate deploy`, `pg_dump --data-only --exclude-table=_prisma_migrations` từ local → `pg_restore` vào Supabase (không dùng `--disable-triggers`: Supabase không cấp quyền superuser) (`_prisma_migrations` đã có sẵn dòng `0_init` do `deploy` ghi, chép thêm sẽ trùng khóa), rồi so số dòng các bảng chính.
 5. Đặt `JWT_SECRET`, `CORS_ORIGINS`, `SUPER_ADMIN_PASSWORD` cho môi trường đó.
