@@ -39,13 +39,13 @@ pnpm --filter backend-api exec nest build      # backend chạy từ dist/
 
 ## 3. Database & môi trường — ĐỌC KỸ
 
-- `.env` gốc (gitignored) trỏ `DATABASE_URL` tới **Supabase dùng chung**. **Không bao giờ** `db push`, seed, hay ghi dữ liệu vào đó nếu người dùng chưa xác nhận rõ ràng.
-- Phát triển dùng **Postgres local**: `postgresql://postgres:1@localhost:5432/salon_v4_local`. Mọi lệnh Prisma phải đặt cả hai biến (đặt riêng từng `export`, vì `B="$A"` trong cùng lệnh sẽ rỗng):
+- **Supabase cũ đã hỏng, không dùng nữa.** `.env` gốc (gitignored) vẫn còn trỏ `DATABASE_URL` tới Supabase cũ — **không dùng** giá trị đó, không chạy lệnh nào vào đó. Sau này sẽ tạo Supabase mới và dựng schema bằng `prisma migrate deploy` (xem `docs/db-refactor-plan.md`, mục "Khi kết nối Supabase mới").
+- DB làm việc duy nhất hiện tại là **Postgres local**: `postgresql://postgres:1@localhost:5432/salon_v4_local`. Mọi lệnh Prisma phải đặt cả hai biến (đặt riêng từng `export`, vì `B="$A"` trong cùng lệnh sẽ rỗng):
   ```bash
   export DATABASE_URL="postgresql://postgres:1@localhost:5432/salon_v4_local"
   export DIRECT_DATABASE_URL="$DATABASE_URL"
   ```
-- Dự án dùng **`prisma db push`**, không có thư mục migrations. Trước khi push, xem trước SQL:
+- Dự án hiện dùng **`prisma db push`**, chưa có thư mục migrations (kế hoạch chuyển sang `prisma migrate`: `docs/db-refactor-plan.md`). Trước khi push, xem trước SQL:
   `npx prisma migrate diff --from-url "$DATABASE_URL" --to-schema-datamodel prisma/schema.prisma --script`
   Chỉ push khi diff là thêm bảng/cột; có DROP/đổi kiểu thì hỏi người dùng. (Diff luôn có một dòng vô hại về `services.additional_prices` — bỏ qua.)
 - Seed:

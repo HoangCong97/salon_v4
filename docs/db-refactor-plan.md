@@ -1,23 +1,27 @@
 # Kế hoạch cải thiện Database (salon_v4)
 
-> Trạng thái: **Đề xuất — chưa thực hiện** · Ngày khảo sát: 29/11/2026 · Nguồn số liệu: DB local `salon_v4_local` (bản sao dữ liệu mẫu), schema `packages/database/prisma/schema.prisma`.
+> Trạng thái: **Đề xuất — chưa thực hiện** · Ngày khảo sát: 29/11/2026 · Nguồn số liệu: DB local `salon_v4_local`, schema `packages/database/prisma/schema.prisma`.
+
+> **Bối cảnh môi trường (cập nhật 29/11/2026):** Supabase cũ của dự án **đã hỏng và không dùng nữa**. Mọi việc trong kế hoạch này làm trên **Postgres local** (`salon_v4_local`) — đây là DB làm việc duy nhất hiện tại. Sau này sẽ tạo **Supabase mới** và dựng schema từ chuỗi migration (xem "Khi kết nối Supabase mới" ở cuối file).
 
 ## Tóm tắt
 
-**Không refactor lớn** (đổi tên bảng, viết lại schema, đổi kiểu khóa chính): DB thật nằm trên Supabase, chưa có migrations, chưa có test tự động — rủi ro mất dữ liệu cao hơn lợi ích.
+**Không refactor lớn** (đổi tên bảng, viết lại schema, đổi kiểu khóa chính): chưa có test tự động, dữ liệu local là nguồn dữ liệu duy nhất đang có — rủi ro mất dữ liệu cao hơn lợi ích.
 
 Thay vào đó, sửa **có chọn lọc theo 6 giai đoạn**, mỗi giai đoạn là một PR riêng, có cách kiểm chứng và cách hoàn tác:
 
 | GĐ | Nội dung | Rủi ro | Đụng dữ liệu? | Cần duyệt |
 |---|---|---|---|---|
-| 0 | Chuẩn bị: backup, xác nhận độ lệch Supabase ↔ schema | Thấp | Không (chỉ đọc) | Quyền đọc Supabase |
-| 1 | Chuyển từ `db push` sang `prisma migrate` (migration nền) | Trung bình | Không | **Có** — chạy trên Supabase |
+| 0 | Chuẩn bị: backup DB local | Thấp | Không | Không |
+| 1 | Chuyển từ `db push` sang `prisma migrate` (migration nền) | Thấp | Không | Có |
 | 2 | Thêm index cho khóa ngoại & truy vấn theo ngày | Thấp | Không | Có |
 | 3 | Thêm ràng buộc duy nhất (nhân viên, khách hàng) | Thấp–TB | Không (đã kiểm tra không trùng) | Có |
 | 4 | Chuẩn hóa giá trị trạng thái + ràng buộc CHECK | Trung bình | **Có** (sửa vài dòng lệch) | **Có** |
 | 5 | Dọn dẹp bảng/file không dùng | Trung bình | **Có** (xóa bảng) | **Có** — quyết định nghiệp vụ |
 
 Khuyến nghị làm ngay: **GĐ 0 → 1 → 2 → 3**. GĐ 4–5 làm khi đã có migrate và được chốt nghiệp vụ.
+
+Lợi thế của việc làm trước khi có Supabase mới: Supabase mới sẽ được dựng **một lần, đã sạch** (có đủ index, unique, CHECK) bằng `prisma migrate deploy` — không phải sửa dần trên DB production.
 
 ---
 
@@ -34,23 +38,23 @@ Số dòng các bảng lớn nhất (DB local): `invoice_items` 3.155 · `invoic
 
 ---
 
-## GĐ 0 — Chuẩn bị (bắt buộc trước mọi thay đổi trên Supabase)
+## GĐ 0 — Chuẩn bị
 
-**Mục tiêu:** biết chắc DB Supabase đang giống schema tới đâu và có bản sao lưu.
+**Mục tiêu:** có bản sao lưu DB local trước khi đổi cấu trúc, và xác nhận DB local khớp schema.
 
-1. **Backup Supabase**: dùng tính năng Backups của Supabase (hoặc `pg_dump` với `DIRECT_DATABASE_URL`) và lưu ngoài repo.
-2. **So sánh Supabase với schema (chỉ đọc)**:
+1. **Backup DB local** (lưu ngoài repo, không commit):
+   ```bash
+   pg_dump "postgresql://postgres:1@localhost:5432/salon_v4_local" -Fc -f salon_v4_local_<ngay>.dump
+   ```
+   Khôi phục khi cần: `pg_restore --clean -d <url> salon_v4_local_<ngay>.dump`.
+2. **Xác nhận DB local khớp schema** (chỉ đọc):
    ```bash
    cd packages/database
-   npx prisma migrate diff \
-     --from-url "$SUPABASE_DIRECT_URL" \
-     --to-schema-datamodel prisma/schema.prisma \
-     --script > /tmp/supabase-drift.sql
+   npx prisma migrate diff --from-url "$DATABASE_URL" --to-schema-datamodel prisma/schema.prisma --script
    ```
-   Kỳ vọng: Supabase **thiếu** các bảng mới thêm gần đây (`sys_audit_logs`, `sys_notifications`, `sys_settings`, `sys_admins`) và các cột mới của `branches` (`bank_*`, `open_time`, `close_time`) vì chúng mới được push lên DB local.
-3. **Ghi lại kết quả** vào PR của GĐ 1. Nếu diff có `DROP` hoặc đổi kiểu cột → dừng, rà soát với người phụ trách trước.
+   Kỳ vọng: chỉ còn dòng vô hại về default của `services.additional_prices`. Có gì khác → `db push` lần cuối cho khớp rồi mới sang GĐ 1.
 
-**Hoàn tác:** không cần (chỉ đọc).
+**Hoàn tác:** không cần.
 
 ---
 
@@ -58,10 +62,9 @@ Số dòng các bảng lớn nhất (DB local): `invoice_items` 3.155 · `invoic
 
 **Mục tiêu:** mọi thay đổi schema từ nay có file migration trong git, review được trong PR, áp được tuần tự trên mọi môi trường.
 
-### Các bước
+### Các bước (trên DB local)
 
-1. **Đưa Supabase về khớp schema hiện tại** (áp nốt các bảng/cột mới) — bằng `db push` lần cuối *sau khi* đã xem diff ở GĐ 0, hoặc bằng chính migration nền ở bước 2 nếu Supabase còn trống phần mới.
-2. **Tạo migration nền (baseline)** mô tả toàn bộ schema hiện có:
+1. **Tạo migration nền (baseline)** mô tả toàn bộ schema hiện có:
    ```bash
    mkdir -p prisma/migrations/0_init
    npx prisma migrate diff \
@@ -69,13 +72,18 @@ Số dòng các bảng lớn nhất (DB local): `invoice_items` 3.155 · `invoic
      --to-schema-datamodel prisma/schema.prisma \
      --script > prisma/migrations/0_init/migration.sql
    ```
-3. **Đánh dấu đã áp** trên các DB đang có sẵn bảng (local, Supabase) — không chạy lại SQL:
+2. **Đánh dấu đã áp** trên DB local (đã có sẵn bảng) — không chạy lại SQL, không đụng dữ liệu:
    ```bash
    npx prisma migrate resolve --applied 0_init
    ```
+3. **Thử dựng từ đầu** trên một DB trống tạm (ví dụ `salon_v4_verify`) để chắc chuỗi migration dựng đúng schema — đây cũng là cách Supabase mới sẽ được dựng:
+   ```bash
+   DATABASE_URL=postgresql://postgres:1@localhost:5432/salon_v4_verify npx prisma migrate deploy
+   ```
+   Rồi so sánh với schema (`migrate diff --from-url <verify> --to-schema-datamodel ...` phải rỗng) và xóa DB tạm.
 4. Cập nhật script trong `packages/database/package.json`:
    - thêm `"db:migrate": "prisma migrate dev"`, `"db:deploy": "prisma migrate deploy"`;
-   - giữ `db:push` nhưng ghi chú *chỉ dùng cho thử nghiệm trên DB local*.
+   - giữ `db:push` nhưng ghi chú *chỉ dùng thử nghiệm nhanh trên DB local*.
 5. Cập nhật `CLAUDE.md` mục 3 và `.agents/rules/database_rule.md` theo quy trình mới.
 
 ### Quy trình từ sau GĐ 1
@@ -83,12 +91,12 @@ Số dòng các bảng lớn nhất (DB local): `invoice_items` 3.155 · `invoic
 Sửa schema.prisma
   → npx prisma migrate dev --name <ten_ngan>   (trên DB local, sinh file migration)
   → review file SQL trong PR
-  → merge → npx prisma migrate deploy           (trên Supabase, chỉ áp migration mới)
+  → merge → npx prisma migrate deploy           (trên DB triển khai — Supabase mới khi có)
 ```
 
-**Kiểm chứng:** `npx prisma migrate status` báo "Database schema is up to date" trên cả local và Supabase.
+**Kiểm chứng:** `npx prisma migrate status` báo "Database schema is up to date" trên DB local; DB trống tạm dựng ra khớp schema.
 **Hoàn tác:** xóa thư mục `prisma/migrations` và bảng `_prisma_migrations` — dữ liệu nghiệp vụ không bị ảnh hưởng.
-**Lưu ý:** `prisma migrate dev` có thể đòi **reset** DB khi phát hiện lệch — **không bao giờ** chạy `migrate dev`/`migrate reset` trên Supabase, chỉ `migrate deploy`.
+**Lưu ý:** `prisma migrate dev` có thể đòi **reset** DB khi phát hiện lệch → reset sẽ **xóa sạch dữ liệu local**. Nếu gặp: dừng lại, backup (GĐ 0), tìm nguyên nhân lệch thay vì đồng ý reset. Trên DB triển khai chỉ dùng `migrate deploy`.
 
 ---
 
@@ -142,9 +150,9 @@ model Invoice {
 }
 ```
 
-### Lưu ý khi áp lên Supabase
-- Bảng lớn trên production: tạo index bằng `CREATE INDEX CONCURRENTLY` để không khóa ghi. Prisma không sinh `CONCURRENTLY` → sửa tay file `migration.sql` của GĐ 2 trước khi deploy (mỗi lệnh `CONCURRENTLY` phải chạy ngoài transaction).
-- Với dữ liệu hiện tại (vài nghìn dòng) tạo index thường mất < 1 giây.
+### Lưu ý
+- Với dữ liệu local (vài nghìn dòng) tạo index mất < 1 giây; Supabase mới được dựng trống nên cũng không có vấn đề khóa bảng.
+- Chỉ khi sau này thêm index vào một DB production **đã có nhiều dữ liệu** mới cần `CREATE INDEX CONCURRENTLY` (viết tay trong `migration.sql`, chạy ngoài transaction).
 
 **Kiểm chứng:** `EXPLAIN ANALYZE` truy vấn Dashboard/Báo cáo trước và sau — kỳ vọng chuyển từ `Seq Scan` sang `Index Scan`/`Bitmap Index Scan`.
 **Hoàn tác:** migration `DROP INDEX` tương ứng; không mất dữ liệu.
@@ -231,7 +239,7 @@ model Invoice {
 | `revenue_expenditures` | 31 | Sổ thu/chi ngoài hóa đơn | **Giữ nếu** sắp làm tính năng Thu/Chi; nếu không thì bỏ |
 | `commission_templates`, `commission_template_details` | 0 | Mẫu hoa hồng; `employee_salary_configs.commission_template_id` trỏ tới | **Giữ nếu** sắp làm cấu hình hoa hồng theo mẫu; nếu bỏ phải xóa cả cột khóa ngoại ở `employee_salary_configs` |
 
-**Cần người dùng chốt** từng bảng: giữ (kèm kế hoạch tính năng) hay bỏ. Trước khi bỏ: kiểm tra lại trên Supabase xem bảng có dữ liệu thật không (`SELECT count(*)`), xuất CSV lưu trữ, rồi mới tạo migration `DROP TABLE`. Đồng thời xóa phần seed tương ứng trong `prisma/seed.ts`.
+**Cần người dùng chốt** từng bảng: giữ (kèm kế hoạch tính năng) hay bỏ. Dữ liệu hiện có trong các bảng này đều do seed tạo; vẫn nên backup (GĐ 0) rồi mới tạo migration `DROP TABLE`. Đồng thời xóa phần seed tương ứng trong `prisma/seed.ts`.
 
 ### 5b. File lỗi thời
 - `schema.sql` ở thư mục gốc (34 KB, tên bảng tiền tố `sal_`) không khớp schema thật → **xóa**; nguồn sự thật duy nhất là `schema.prisma` + `prisma/migrations`.
@@ -255,4 +263,12 @@ model Invoice {
 4. `refactor(db): normalize status values with check constraints` — GĐ 4 (sau khi chốt danh sách mã)
 5. `chore(db): drop unused tables and legacy schema.sql` — GĐ 5 (sau khi chốt bảng nào bỏ)
 
-Mỗi PR: chạy trên DB local trước → typecheck 3 app → gọi thử API liên quan → `migrate deploy` lên Supabase sau khi review.
+Mỗi PR: chạy trên DB local → typecheck 3 app → gọi thử API liên quan → review file migration SQL.
+
+## Khi kết nối Supabase mới
+
+1. Tạo project Supabase mới; lấy chuỗi kết nối pooler (`DATABASE_URL`, cổng 6543, `?pgbouncer=true`) và direct (`DIRECT_DATABASE_URL`, cổng 5432) → cập nhật `.env` (không commit).
+2. Dựng schema từ chuỗi migration: `npx prisma migrate deploy` (không dùng `db push`, không dùng `migrate dev`).
+3. Dữ liệu khởi tạo: `npx tsx prisma/seed-system-data.ts` (gói SaaS, Super Admin, cấu hình hệ thống). **Không** chạy `prisma/seed.ts` (dữ liệu mẫu, xóa rồi tạo lại) trên môi trường thật.
+4. Nếu cần chuyển dữ liệu từ local lên: `pg_dump --data-only` từ local → `pg_restore` vào Supabase (sau khi schema đã dựng xong), rồi kiểm tra số dòng các bảng chính.
+5. Đặt `JWT_SECRET`, `CORS_ORIGINS`, `SUPER_ADMIN_PASSWORD` cho môi trường đó.
