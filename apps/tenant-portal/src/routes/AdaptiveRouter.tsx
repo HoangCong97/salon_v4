@@ -8,6 +8,7 @@ import {
 } from "react-router-dom";
 import { useAuthStore } from "../store/useAuthStore";
 import { useWebSocketSync } from "../hooks/useWebSocketSync";
+import { getForcedLayout } from "../devtools/layoutOverride";
 
 // Layouts
 import DesktopLayout from "../layouts/DesktopLayout";
@@ -41,16 +42,22 @@ import MobileRevenuePage from "../pages/mobile/Revenue";
 
 // Custom Screen Size Hook với Media Query và Resize Listener chuẩn xác
 function useIsMobile(breakpoint = 768) {
+  // Dev Tools có thể ép bố cục mobile/desktop (luôn null ở production)
+  const detect = () => {
+    const forced = getForcedLayout();
+    return forced ? forced === "mobile" : window.innerWidth <= breakpoint;
+  };
+
   const [isMobile, setIsMobile] = useState(() => {
     if (typeof window === "undefined") return false;
-    return window.innerWidth <= breakpoint;
+    return detect();
   });
 
   useEffect(() => {
     if (typeof window === "undefined") return;
 
     const check = () => {
-      setIsMobile(window.innerWidth <= breakpoint);
+      setIsMobile(detect());
     };
 
     check();
@@ -62,8 +69,8 @@ function useIsMobile(breakpoint = 768) {
 
     try {
       mql = window.matchMedia(`(max-width: ${breakpoint}px)`);
-      handleMql = (e: MediaQueryListEvent) => {
-        setIsMobile(e.matches);
+      handleMql = () => {
+        setIsMobile(detect());
       };
 
       if (mql.addEventListener) {

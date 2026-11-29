@@ -25,10 +25,24 @@ const queryClient = new QueryClient({
   },
 });
 
-ReactDOM.createRoot(document.getElementById("root")!).render(
-  <React.StrictMode>
-    <QueryClientProvider client={queryClient}>
-      <App />
-    </QueryClientProvider>
-  </React.StrictMode>,
-);
+const renderApp = () =>
+  ReactDOM.createRoot(document.getElementById("root")!).render(
+    <React.StrictMode>
+      <QueryClientProvider client={queryClient}>
+        <App />
+      </QueryClientProvider>
+    </React.StrictMode>,
+  );
+
+/**
+ * Dev Tools nội bộ cho đội SaaS (Ctrl+Shift+D) — chỉ có ở chế độ dev, không vào bản build production.
+ * Cài trước khi render để bắt được cả các request lúc khởi động.
+ */
+if (import.meta.env.DEV) {
+  import("./devtools")
+    .then(({ installDevTools }) => installDevTools(queryClient))
+    .catch((err) => console.error("Không tải được Dev Tools:", err))
+    .finally(renderApp);
+} else {
+  renderApp();
+}
