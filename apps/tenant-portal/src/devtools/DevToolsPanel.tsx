@@ -1,15 +1,17 @@
 import React, { useEffect, useState } from "react";
 import type { QueryClient } from "@tanstack/react-query";
-import { Database, FlaskConical, Network, Radio, Wrench, X } from "lucide-react";
+import { Database, FlaskConical, KeyRound, Network, Radio, Wrench, X } from "lucide-react";
 import { isSimulating, networkStore, settingsStore, useStore } from "./store";
 import NetworkTab from "./tabs/NetworkTab";
 import WebSocketTab from "./tabs/WebSocketTab";
 import StateTab from "./tabs/StateTab";
 import SimulateTab from "./tabs/SimulateTab";
+import AccountsTab from "./tabs/AccountsTab";
 
-type TabId = "network" | "ws" | "state" | "simulate";
+type TabId = "accounts" | "network" | "ws" | "state" | "simulate";
 
 const TABS: { id: TabId; label: string; icon: React.ElementType }[] = [
+  { id: "accounts", label: "Tài khoản", icon: KeyRound },
   { id: "network", label: "API", icon: Network },
   { id: "ws", label: "WebSocket", icon: Radio },
   { id: "state", label: "State", icon: Database },
@@ -124,6 +126,7 @@ export default function DevToolsPanel({ queryClient }: { queryClient: QueryClien
       </nav>
 
       <div className="min-h-0 flex-1 overflow-y-auto text-xs">
+        {ui.tab === "accounts" && <AccountsTab />}
         {ui.tab === "network" && <NetworkTab />}
         {ui.tab === "ws" && <WebSocketTab />}
         {ui.tab === "state" && <StateTab queryClient={queryClient} />}

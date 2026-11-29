@@ -51,13 +51,6 @@ export default function Login() {
     }
   };
 
-  const handleQuickFill = (quickBrand: string, quickLoginId: string) => {
-    setBrandName(quickBrand);
-    setLoginId(quickLoginId);
-    setPassword("123456");
-    setError(null);
-  };
-
   return (
     <div
       style={{
@@ -496,94 +489,6 @@ export default function Login() {
           >
             Đăng ký ngay
           </a>
-        </div>
-      </div>
-
-      {/* Quick testing helper */}
-      <div
-        style={{
-          width: "100%",
-          maxWidth: "460px",
-          marginTop: "16px",
-          background: "rgba(255, 255, 255, 0.15)",
-          backdropFilter: "blur(8px)",
-          WebkitBackdropFilter: "blur(8px)",
-          border: "1px solid rgba(255, 255, 255, 0.2)",
-          borderRadius: "12px",
-          padding: "16px",
-          color: "#ffffff",
-          fontSize: "12px",
-          display: "flex",
-          flexDirection: "column",
-          gap: "8px",
-        }}
-      >
-        <div
-          style={{
-            fontWeight: "600",
-            display: "flex",
-            alignItems: "center",
-            gap: "6px",
-          }}
-        >
-          🔑 Tài khoản dùng thử (Seeded):
-        </div>
-        <div
-          style={{
-            display: "grid",
-            gridTemplateColumns: "1fr 1fr",
-            gap: "8px",
-          }}
-        >
-          <button
-            onClick={() => handleQuickFill("0971218625", "0971218625")}
-            style={{
-              padding: "6px 8px",
-              background: "rgba(255, 255, 255, 0.2)",
-              border: "none",
-              borderRadius: "4px",
-              color: "white",
-              cursor: "pointer",
-              textAlign: "left",
-              fontSize: "11px",
-              transition: "all 0.15s ease",
-            }}
-            onMouseEnter={(e) =>
-              (e.currentTarget.style.background = "rgba(255, 255, 255, 0.3)")
-            }
-            onMouseLeave={(e) =>
-              (e.currentTarget.style.background = "rgba(255, 255, 255, 0.2)")
-            }
-          >
-            <strong>Chủ Salon (Admin)</strong>
-            <br />
-            CH: 0971218625 / TK: 0971218625
-          </button>
-
-          <button
-            onClick={() => handleQuickFill("0971218625", "tien.le")}
-            style={{
-              padding: "6px 8px",
-              background: "rgba(255, 255, 255, 0.2)",
-              border: "none",
-              borderRadius: "4px",
-              color: "white",
-              cursor: "pointer",
-              textAlign: "left",
-              fontSize: "11px",
-              transition: "all 0.15s ease",
-            }}
-            onMouseEnter={(e) =>
-              (e.currentTarget.style.background = "rgba(255, 255, 255, 0.3)")
-            }
-            onMouseLeave={(e) =>
-              (e.currentTarget.style.background = "rgba(255, 255, 255, 0.2)")
-            }
-          >
-            <strong>Nhân viên (Mobile)</strong>
-            <br />
-            CH: 0971218625 / TK: tien.le
-          </button>
         </div>
       </div>
 
