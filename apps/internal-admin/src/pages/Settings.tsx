@@ -10,7 +10,7 @@ import {
   Landmark,
   AlertCircle,
 } from "lucide-react";
-import { adminFetch } from "../utils/adminAuth";
+import { API_BASE, adminFetch } from "../utils/adminAuth";
 
 type SettingTab = "sms" | "email" | "payment" | "bank";
 
@@ -55,7 +55,7 @@ const SettingsPage: React.FC = () => {
     const fetchSettings = async () => {
       try {
         const res = await adminFetch(
-          "http://localhost:3000/api/super-admin/settings",
+          `${API_BASE}/super-admin/settings`,
         );
         if (!res.ok) return;
         const data = await res.json();
@@ -84,7 +84,7 @@ const SettingsPage: React.FC = () => {
     setSaveStatus(false);
     try {
       const res = await adminFetch(
-        `http://localhost:3000/api/super-admin/dashboard/health/${HEALTH_ENDPOINTS[activeTab]}`,
+        `${API_BASE}/super-admin/dashboard/health/${HEALTH_ENDPOINTS[activeTab]}`,
       );
       const data = await res.json();
       setConnectionStatus(data.status === "UP" ? "success" : "failed");
@@ -108,7 +108,7 @@ const SettingsPage: React.FC = () => {
             : bankConfig;
     try {
       const res = await adminFetch(
-        `http://localhost:3000/api/super-admin/settings/${activeTab}`,
+        `${API_BASE}/super-admin/settings/${activeTab}`,
         {
           method: "PUT",
           headers: { "Content-Type": "application/json" },

@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import { useAuthStore } from "../store/useAuthStore";
 import { getAccessToken } from "../utils/authToken";
+import { getWsBase } from "../utils/apiClient";
 
 type MessageCallback = (event: string, data: any) => void;
 
@@ -16,17 +17,7 @@ class WebSocketService {
   }
 
   private getDefaultWsUrl(): string {
-    const isHttps = window.location.protocol === "https:";
-    const protocol = isHttps ? "wss:" : "ws:";
-    const host = window.location.hostname || "localhost";
-
-    // In development mode (Vite), backend api runs on port 3000.
-    // In production mode, WebSocket server is hosted on the same port as the client webpage.
-    const isDev = import.meta.env.DEV;
-    const port = isDev ? "3000" : window.location.port;
-    const hostWithPort = port ? `${host}:${port}` : host;
-
-    return `${protocol}//${hostWithPort}`;
+    return getWsBase();
   }
 
   public static getInstance(): WebSocketService {

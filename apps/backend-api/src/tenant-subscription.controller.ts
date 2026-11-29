@@ -451,7 +451,8 @@ export class TenantSubscriptionController {
       fs.writeFileSync(destFilePath, buffer);
 
       const relativeUrl = `/uploads/${tenantId}/${categoryFolder.replace(/\\/g, "/")}/${finalFilename}`;
-      const fileUrl = `http://localhost:3000${relativeUrl}`;
+      const publicBase = (process.env.PUBLIC_API_URL || "http://localhost:3000").replace(/\/+$/, "");
+      const fileUrl = `${publicBase}${relativeUrl}`;
 
       return { url: fileUrl };
     } catch (error) {

@@ -14,7 +14,7 @@ import {
   formatTimeAgo,
 } from "@salon/shared-utils";
 import { useWebSocket } from "../hooks/useWebSocket";
-import { adminFetch } from "../utils/adminAuth";
+import { API_BASE, adminFetch } from "../utils/adminAuth";
 
 /** Bước chia trục đẹp (1, 2, 5 × 10^n) */
 const niceStep = (value: number) => {
@@ -141,19 +141,19 @@ const Dashboard: React.FC = () => {
   const fetchAllHealth = () => {
     fetchHealthForItem(
       "database",
-      "http://localhost:3000/api/super-admin/dashboard/health/database",
+      `${API_BASE}/super-admin/dashboard/health/database`,
     );
     fetchHealthForItem(
       "twilio",
-      "http://localhost:3000/api/super-admin/dashboard/health/twilio",
+      `${API_BASE}/super-admin/dashboard/health/twilio`,
     );
     fetchHealthForItem(
       "sendgrid",
-      "http://localhost:3000/api/super-admin/dashboard/health/sendgrid",
+      `${API_BASE}/super-admin/dashboard/health/sendgrid`,
     );
     fetchHealthForItem(
       "vnpay",
-      "http://localhost:3000/api/super-admin/dashboard/health/vnpay",
+      `${API_BASE}/super-admin/dashboard/health/vnpay`,
     );
   };
 
@@ -182,7 +182,7 @@ const Dashboard: React.FC = () => {
   const fetchRecentActions = async () => {
     try {
       const res = await adminFetch(
-        "http://localhost:3000/api/super-admin/audit-logs?limit=8",
+        `${API_BASE}/super-admin/audit-logs?limit=8`,
       );
       if (!res.ok) return;
       const logs = await res.json();
@@ -204,7 +204,7 @@ const Dashboard: React.FC = () => {
     try {
       if (showLoading) setLoading(true);
       const statsRes = await adminFetch(
-        "http://localhost:3000/api/super-admin/dashboard/stats",
+        `${API_BASE}/super-admin/dashboard/stats`,
       );
 
       if (statsRes.ok) {

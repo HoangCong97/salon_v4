@@ -5,5 +5,3 @@ import path from "path";
 dotenv.config({ path: path.resolve(__dirname, "../../../.env") });
 dotenv.config({ path: path.resolve(process.cwd(), ".env") });
 dotenv.config({ path: path.resolve(process.cwd(), "../../.env") });
-
-console.log("DATABASE_URL loaded in load-env.ts:", process.env.DATABASE_URL);

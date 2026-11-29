@@ -7,7 +7,18 @@ const PROFILE_KEY = "adminProfile";
 
 export const ADMIN_AUTH_EXPIRED_EVENT = "admin-auth:expired";
 
-export const API_BASE = "http://localhost:3000/api";
+export const API_BASE = (
+  import.meta.env.VITE_API_BASE_URL || "http://localhost:3000/api"
+)
+  .trim()
+  .replace(/\/+$/, "");
+
+export const WS_BASE = (
+  import.meta.env.VITE_WS_URL ||
+  API_BASE.replace(/^http/, "ws").replace(/\/api$/, "")
+)
+  .trim()
+  .replace(/\/+$/, "");
 
 export interface AdminProfile {
   id: string;

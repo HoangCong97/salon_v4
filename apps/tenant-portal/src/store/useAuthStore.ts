@@ -6,6 +6,7 @@ import {
   getAccessToken,
   setAccessToken,
 } from "../utils/authToken";
+import { getApiBase as getApiBaseUrl } from "../utils/apiClient";
 
 export type UserRole = "ADMIN" | "MANAGER" | "CASHIER" | "EMPLOYEE";
 
@@ -101,14 +102,6 @@ interface AuthState {
   fetchBrandInfo: () => Promise<void>;
   hasPermission: (permission: string) => boolean;
 }
-
-const getApiBaseUrl = () => {
-  const host =
-    typeof window !== "undefined" && window.location.hostname
-      ? window.location.hostname
-      : "localhost";
-  return `http://${host}:3000/api`;
-};
 
 // Synchronous session helper to prevent screen flicker or login bounce on app resume
 const getStoredItem = (key: string): string | null => {

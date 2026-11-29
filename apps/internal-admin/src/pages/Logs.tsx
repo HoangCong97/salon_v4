@@ -9,7 +9,7 @@ import {
   Search,
 } from "lucide-react";
 import { formatDateVN } from "@salon/shared-utils";
-import { adminFetch } from "../utils/adminAuth";
+import { API_BASE, adminFetch } from "../utils/adminAuth";
 
 interface AuditLog {
   id: string;
@@ -34,7 +34,7 @@ const Logs: React.FC = () => {
     const fetchLogs = async () => {
       try {
         const res = await adminFetch(
-          "http://localhost:3000/api/super-admin/audit-logs",
+          `${API_BASE}/super-admin/audit-logs`,
         );
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         setLogs(await res.json());

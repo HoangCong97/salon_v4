@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { api } from "../utils/apiClient";
+import { api, getApiBase } from "../utils/apiClient";
 import * as XLSX from "xlsx";
 import { authFetch } from "../utils/authToken";
 
@@ -103,7 +103,7 @@ export function useImportWizard(targetSchema: TargetField[]) {
   // Lấy gợi ý ghép cột từ backend
   const getMappingSuggestions = async (headers: string[]) => {
     try {
-      const res = await authFetch("http://localhost:3000/api/import/analyze", {
+      const res = await authFetch(`${getApiBase()}/import/analyze`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

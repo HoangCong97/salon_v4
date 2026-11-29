@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { useWebSocket } from "./useWebSocket";
-import { adminFetch } from "../utils/adminAuth";
+import { API_BASE, adminFetch } from "../utils/adminAuth";
 
 export interface AdminNotification {
   id: string;
@@ -15,7 +15,7 @@ interface NotificationList {
   items: AdminNotification[];
 }
 
-const API = "http://localhost:3000/api/super-admin/notifications";
+const API = `${API_BASE}/super-admin/notifications`;
 
 /**
  * Thông báo của Super Admin: tải từ API, tự cập nhật khi có sự kiện WebSocket.

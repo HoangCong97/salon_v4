@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { getAdminToken } from "../utils/adminAuth";
+import { WS_BASE, getAdminToken } from "../utils/adminAuth";
 
 type MessageCallback = (event: string, data: any) => void;
 
@@ -9,7 +9,7 @@ class WebSocketService {
   private listeners: Set<MessageCallback> = new Set();
   private reconnectTimeout: any = null;
   private get url() {
-    return `ws://localhost:3000?token=${encodeURIComponent(getAdminToken() || "")}`;
+    return `${WS_BASE}?token=${encodeURIComponent(getAdminToken() || "")}`;
   }
 
   private constructor() {

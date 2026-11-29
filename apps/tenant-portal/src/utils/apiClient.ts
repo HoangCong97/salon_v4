@@ -10,9 +10,47 @@
 
 import { authFetch } from "./authToken";
 
-const getApiBase = () => {
-  const host = typeof window !== "undefined" && window.location.hostname ? window.location.hostname : "localhost";
+export const getApiBase = () => {
+  const configured = (import.meta.env.VITE_API_BASE_URL || "")
+    .trim()
+    .replace(/\/+$/, "");
+  if (configured) return configured;
+
+  const host =
+    typeof window !== "undefined" && window.location.hostname
+      ? window.location.hostname
+      : "localhost";
   return `http://${host}:3000/api`;
+};
+
+export const getWsBase = () => {
+  const configuredWs = (import.meta.env.VITE_WS_URL || "")
+    .trim()
+    .replace(/\/+$/, "");
+  if (configuredWs) return configuredWs;
+
+  const configuredApi = (import.meta.env.VITE_API_BASE_URL || "")
+    .trim()
+    .replace(/\/+$/, "");
+  if (configuredApi) {
+    return configuredApi.replace(/^http/, "ws").replace(/\/api$/, "");
+  }
+
+  const isHttps =
+    typeof window !== "undefined" && window.location.protocol === "https:";
+  const protocol = isHttps ? "wss:" : "ws:";
+  const host =
+    typeof window !== "undefined" && window.location.hostname
+      ? window.location.hostname
+      : "localhost";
+  const port = import.meta.env.DEV
+    ? "3000"
+    : typeof window !== "undefined"
+      ? window.location.port
+      : "";
+  const hostWithPort = port ? `${host}:${port}` : host;
+
+  return `${protocol}//${hostWithPort}`;
 };
 
 interface ApiError extends Error {

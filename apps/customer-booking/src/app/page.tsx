@@ -39,7 +39,7 @@ interface Tenant {
   address?: string;
 }
 
-const API_BASE = "http://localhost:3000/api/customer-portal";
+import { CUSTOMER_PORTAL_API as API_BASE } from "../lib/api";
 
 export default function Home() {
   const [tenants, setTenants] = useState<Tenant[]>([]);

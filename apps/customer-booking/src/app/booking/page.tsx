@@ -3,7 +3,7 @@
 import React, { useState, useEffect, Suspense } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
 
-const API_BASE = "http://localhost:3000/api/customer-portal";
+import { CUSTOMER_PORTAL_API as API_BASE } from "../../lib/api";
 
 interface Branch {
   id: string;

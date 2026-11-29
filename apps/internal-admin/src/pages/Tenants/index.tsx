@@ -7,7 +7,7 @@ import { TenantFilters } from "./components/TenantFilters";
 import { TenantTable } from "./components/TenantTable";
 import { TenantDrawer } from "./components/TenantDrawer";
 import { TenantModals } from "./components/TenantModals";
-import { adminFetch } from "../../utils/adminAuth";
+import { API_BASE, adminFetch } from "../../utils/adminAuth";
 
 const Tenants: React.FC = () => {
   // Database States
@@ -77,7 +77,7 @@ const Tenants: React.FC = () => {
       setLoading(true);
       // Fetch plans first
       const plansRes = await adminFetch(
-        "http://localhost:3000/api/super-admin/plans",
+        `${API_BASE}/super-admin/plans`,
       );
       let loadedPlans: PlanData[] = [];
       if (plansRes.ok) {
@@ -87,7 +87,7 @@ const Tenants: React.FC = () => {
 
       // Fetch tenants
       const tenantsRes = await adminFetch(
-        "http://localhost:3000/api/super-admin/tenants",
+        `${API_BASE}/super-admin/tenants`,
       );
       if (tenantsRes.ok) {
         const tenantsData = await tenantsRes.json();
@@ -109,7 +109,7 @@ const Tenants: React.FC = () => {
     try {
       setLoadingInvoices(true);
       const res = await adminFetch(
-        `http://localhost:3000/api/super-admin/tenants/${tenantId}/invoices`,
+        `${API_BASE}/super-admin/tenants/${tenantId}/invoices`,
       );
       if (res.ok) {
         const data = await res.json();
@@ -185,7 +185,7 @@ const Tenants: React.FC = () => {
     const newStatus = tenant.status === "ACTIVE" ? "SUSPENDED" : "ACTIVE";
     try {
       const res = await adminFetch(
-        `http://localhost:3000/api/super-admin/tenants/${id}/status`,
+        `${API_BASE}/super-admin/tenants/${id}/status`,
         {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
@@ -220,7 +220,7 @@ const Tenants: React.FC = () => {
     }
 
     try {
-      const res = await adminFetch("http://localhost:3000/api/super-admin/tenants", {
+      const res = await adminFetch(`${API_BASE}/super-admin/tenants`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -270,7 +270,7 @@ const Tenants: React.FC = () => {
 
     try {
       const res = await adminFetch(
-        `http://localhost:3000/api/super-admin/tenants/${editingTenant.id}`,
+        `${API_BASE}/super-admin/tenants/${editingTenant.id}`,
         {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
@@ -306,7 +306,7 @@ const Tenants: React.FC = () => {
     if (!selectedTenant) return;
     try {
       const res = await adminFetch(
-        `http://localhost:3000/api/super-admin/tenants/${selectedTenant.id}/plan`,
+        `${API_BASE}/super-admin/tenants/${selectedTenant.id}/plan`,
         {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
@@ -335,7 +335,7 @@ const Tenants: React.FC = () => {
     if (!tenantToDelete) return;
     try {
       const res = await adminFetch(
-        `http://localhost:3000/api/super-admin/tenants/${tenantToDelete.id}`,
+        `${API_BASE}/super-admin/tenants/${tenantToDelete.id}`,
         {
           method: "DELETE",
         },
@@ -368,7 +368,10 @@ const Tenants: React.FC = () => {
       setTimeout(() => {
         setShowImpersonateModal(false);
         // Automatically redirects to local portal in a new tab
-        window.open("http://localhost:3002", "_blank");
+        window.open(
+          import.meta.env.VITE_TENANT_PORTAL_URL || "http://localhost:3002",
+          "_blank",
+        );
       }, 1000);
     }, 2100);
   };

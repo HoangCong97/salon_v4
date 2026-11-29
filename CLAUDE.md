@@ -102,9 +102,9 @@ Quy ước **thực tế** (làm theo code xung quanh):
 ## 6. Bẫy trên máy dev Windows
 
 - **Prisma generate lỗi `EPERM ... query_engine-windows.dll.node`**: backend đang chạy giữ file engine → dừng backend, generate, rồi build + chạy lại.
-- **Chạy backend từ dist** cần `NODE_PATH` để tìm `express`:
+- **Chạy backend từ dist**: đã khai báo `express` trực tiếp trong `apps/backend-api/package.json` nên `node dist/main.js` chạy độc lập không cần `NODE_PATH`:
   ```bash
-  NODE_PATH="<repo>/node_modules/.pnpm/express@4.22.1/node_modules" DATABASE_URL=... DIRECT_DATABASE_URL=... PORT=3000 node dist/main.js
+  DATABASE_URL=... DIRECT_DATABASE_URL=... PORT=3000 node dist/main.js
   ```
   Backend chạy từ `dist/` không tự cập nhật — sửa code backend xong phải `nest build` và khởi động lại.
 - **Vite đôi khi phục vụ module cũ** sau khi file bị ghi bằng script → kiểm tra bằng `curl http://localhost:<port>/src/<file>`; nếu cũ thì khởi động lại Vite (`--force`).
@@ -134,5 +134,5 @@ Quy ước **thực tế** (làm theo code xung quanh):
 - Kiến trúc `src/modules/<feature>/controller|service|repository|dto`, `class-validator`, `ConfigService`, `Logger` thay `console.log` → là **định hướng**, code hiện tại chưa theo. Áp dụng cho module lớn viết mới nếu người dùng đồng ý; sửa nhỏ thì theo code xung quanh.
 - `prisma migrate dev` → **đã đúng** từ khi có migration nền `0_init` (mục 3); riêng lệnh `prisma migrate dev --name` trong tài liệu cũ nên thêm bước backup và đọc `migration.sql` trước khi áp.
 - Đường dẫn `c:/Workspace/salon_v4` và tên `@salon/backend-api`, `@salon/tenant-portal` → sai; dùng bảng ở mục 1.
-- Biến `VITE_API_BASE_URL` không được dùng; frontend tự ghép `http://<hostname>:3000/api`.
+- Biến môi trường API cho frontend: `tenant-portal` và `internal-admin` đọc `VITE_API_BASE_URL` / `VITE_WS_URL` (mặc định fallback về `:3000`), `customer-booking` đọc `NEXT_PUBLIC_API_URL` (mặc định `http://localhost:3000/api`).
 - Nhắc tới CodeGraph MCP (`codegraph_explore`) chỉ áp dụng khi MCP đó có sẵn trong phiên.
