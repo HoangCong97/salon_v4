@@ -11,6 +11,7 @@ import {
   HttpException,
 } from "@nestjs/common";
 import { prisma } from "@salon/database";
+import { assertPlanQuota } from "./saas-plan";
 import { USER_STATUSES } from "@salon/shared-types";
 import { hashPassword } from "./security/password";
 import { assertInList, isUniqueViolation } from "./prisma-errors";
@@ -510,6 +511,7 @@ export class StaffController {
         "Trạng thái nhân viên",
       );
 
+      await assertPlanQuota(tenantId, "staff");
       const password = await hashPassword(body.password);
 
       // Create user

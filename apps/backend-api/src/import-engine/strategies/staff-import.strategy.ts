@@ -1,9 +1,10 @@
-import { Injectable } from "@nestjs/common";
+import { HttpException, Injectable } from "@nestjs/common";
 import { prisma } from "@salon/database";
 import { USER_STATUSES } from "@salon/shared-types";
 import { hashPassword } from "../../security/password";
 import { isUniqueViolation } from "../../prisma-errors";
 import { BaseImportStrategy } from "./base-import.strategy";
+import { assertPlanQuota } from "../../saas-plan";
 
 @Injectable()
 export class StaffImportStrategy extends BaseImportStrategy {
@@ -146,6 +147,8 @@ export class StaffImportStrategy extends BaseImportStrategy {
             },
           });
         } else {
+          // Vượt hạn mức nhân viên của gói → dòng này báo lỗi, các dòng cập nhật vẫn chạy
+          await assertPlanQuota(tenantId, "staff");
           // Mật khẩu mặc định 123456 (đã băm) — nhân viên nên đổi sau lần đăng nhập đầu
           const defaultPassword = await hashPassword("123456");
           const newUser = await prisma.user.create({
@@ -204,7 +207,9 @@ export class StaffImportStrategy extends BaseImportStrategy {
           data: row,
           reason: isUniqueViolation(err, "login_id")
             ? "ID đăng nhập đã được sử dụng trong salon"
-            : `Lỗi hệ thống: ${err.message || err}`,
+            : err instanceof HttpException
+              ? err.message
+              : `Lỗi hệ thống: ${err.message || err}`,
         });
       }
     }

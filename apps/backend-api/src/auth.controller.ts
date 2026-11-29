@@ -20,6 +20,10 @@ import {
   recordLoginFailure,
 } from "./security/login-rate-limit";
 import { normalizePhone } from "./phone";
+import {
+  IMPERSONATION_TOKEN_TTL,
+  consumeImpersonationCode,
+} from "./security/impersonation";
 
 
 @Public()
@@ -144,65 +148,22 @@ export class AuthController {
         );
       }
 
-      // Ensure all standard roles and permissions exist for this tenant (run in background to avoid blocking login latency)
-      ensureStandardRolesAndPermissions(fullUser.tenantId).catch((err) => {
-        console.error("Failed to ensure roles in background:", err);
-      });
-
-      // Map role name to standard frontend roles
-      let mappedRole: "ADMIN" | "MANAGER" | "CASHIER" | "EMPLOYEE" = "EMPLOYEE";
-      if (fullUser.role) {
-        const rName = fullUser.role.name.toUpperCase();
-        if (rName === "ADMIN" || rName === "SUPER_ADMIN") {
-          mappedRole = "ADMIN";
-        } else if (rName === "MANAGER") {
-          mappedRole = "MANAGER";
-        } else if (rName === "CASHIER") {
-          mappedRole = "CASHIER";
-        }
-      }
-
-      // Map all permissions assigned to this user's role
-      const permissions =
-        fullUser.role?.permissions.map((rp) => rp.permission.slug) || [];
-
       clearLoginFailures(ip, account);
-      const payload: AuthPayload = {
-        sub: fullUser.id,
-        kind: "staff",
-        name: fullUser.name,
-        tenantId: fullUser.tenantId,
-        status: fullUser.status,
-      };
-      const accessToken = this.jwt.sign(payload, {
-        expiresIn: body.rememberMe ? TOKEN_TTL.staffRemember : TOKEN_TTL.staff,
-      });
+      const session = this.buildStaffSession(
+        fullUser,
+        body.rememberMe ? TOKEN_TTL.staffRemember : TOKEN_TTL.staff,
+      );
 
       await writeAuditLog({
         req,
         actor: fullUser.name,
-        role: fullUser.role?.name || mappedRole,
+        role: fullUser.role?.name || session.role,
         action: `Đăng nhập thành công (Tài khoản: ${fullUser.loginId})`,
         tenantId: fullUser.tenantId,
         payload: { loginId: fullUser.loginId, tenantRef: body.tenantRef },
       });
 
-      return {
-        id: fullUser.id,
-        name: fullUser.name,
-        email: fullUser.email,
-        loginId: fullUser.loginId,
-        role: mappedRole,
-        tenantId: fullUser.tenantId,
-        avatar:
-          fullUser.avatar ||
-          "https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=100&q=80",
-        permissions,
-        status: fullUser.status,
-        // Salon bị tạm ngưng: chủ và nhân viên chỉ được xem (guard chặn thao tác ghi)
-        tenantStatus: fullUser.tenant.status,
-        accessToken,
-      };
+      return session;
     } catch (error) {
       const status = error instanceof HttpException ? error.getStatus() : 500;
       if (status === HttpStatus.UNAUTHORIZED || status === HttpStatus.NOT_FOUND) {
@@ -226,6 +187,97 @@ export class AuthController {
         HttpStatus.INTERNAL_SERVER_ERROR,
       );
     }
+  }
+
+  /** Tạo access token + dữ liệu phiên cho nhân viên (dùng cho đăng nhập thường và đăng nhập thay) */
+  private buildStaffSession(
+    user: {
+      id: string;
+      name: string;
+      email: string | null;
+      loginId: string;
+      tenantId: string;
+      avatar: string | null;
+      status: string;
+      tenant: { status: string };
+      role: { name: string; permissions: { permission: { slug: string } }[] } | null;
+    },
+    expiresIn: string,
+    impersonatedBy?: string,
+  ) {
+    // Bảo đảm salon có đủ vai trò & quyền chuẩn (chạy nền để không làm chậm đăng nhập)
+    ensureStandardRolesAndPermissions(user.tenantId).catch((err) => {
+      console.error("Failed to ensure roles in background:", err);
+    });
+
+    let role: "ADMIN" | "MANAGER" | "CASHIER" | "EMPLOYEE" = "EMPLOYEE";
+    const rName = user.role?.name.toUpperCase();
+    if (rName === "ADMIN" || rName === "SUPER_ADMIN") role = "ADMIN";
+    else if (rName === "MANAGER") role = "MANAGER";
+    else if (rName === "CASHIER") role = "CASHIER";
+
+    const payload: AuthPayload = {
+      sub: user.id,
+      kind: "staff",
+      name: user.name,
+      tenantId: user.tenantId,
+      status: user.status,
+      ...(impersonatedBy ? { impersonatedBy } : {}),
+    };
+    return {
+      id: user.id,
+      name: user.name,
+      email: user.email,
+      loginId: user.loginId,
+      role,
+      tenantId: user.tenantId,
+      avatar:
+        user.avatar ||
+        "https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=100&q=80",
+      permissions: user.role?.permissions.map((rp) => rp.permission.slug) || [],
+      status: user.status,
+      // Salon bị tạm ngưng: chủ và nhân viên chỉ được xem (guard chặn thao tác ghi)
+      tenantStatus: user.tenant.status,
+      impersonatedBy: impersonatedBy ?? null,
+      accessToken: this.jwt.sign(payload, { expiresIn }),
+    };
+  }
+
+  /**
+   * Đổi mã đăng nhập thay (do Super Admin xin ở internal-admin) lấy phiên 30 phút dưới tên chủ salon.
+   * Mã chỉ dùng được một lần, hết hạn sau 60 giây.
+   */
+  @Post("impersonate")
+  async exchangeImpersonation(@Body() body: { code?: string }, @Req() req: Request) {
+    const grant = body.code ? consumeImpersonationCode(body.code) : null;
+    if (!grant) {
+      throw new HttpException(
+        "Mã đăng nhập thay không hợp lệ hoặc đã hết hạn, vui lòng thử lại từ trang Super Admin",
+        HttpStatus.UNAUTHORIZED,
+      );
+    }
+    const user = await prisma.user.findFirst({
+      where: { id: grant.userId, tenantId: grant.tenantId, deletedAt: null, tenant: { deletedAt: null } },
+      include: {
+        tenant: { select: { status: true } },
+        role: { include: { permissions: { include: { permission: true } } } },
+      },
+    });
+    if (!user) {
+      throw new HttpException("Tài khoản chủ salon không còn tồn tại", HttpStatus.NOT_FOUND);
+    }
+
+    const session = this.buildStaffSession(user, IMPERSONATION_TOKEN_TTL, grant.adminName);
+    await writeAuditLog({
+      req,
+      actor: grant.adminName,
+      role: "Super Admin",
+      action: `Super Admin bắt đầu phiên đăng nhập thay chủ salon (Tài khoản: ${user.loginId})`,
+      tenantId: user.tenantId,
+      status: "WARN",
+      payload: { loginId: user.loginId, expiresIn: IMPERSONATION_TOKEN_TTL },
+    });
+    return session;
   }
 
   // Đăng nhập Super Admin (internal-admin)

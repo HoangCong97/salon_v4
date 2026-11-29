@@ -1,5 +1,6 @@
 import { randomBytes } from "crypto";
 import { SetMetadata } from "@nestjs/common";
+import { prisma } from "@salon/database";
 
 /** Thông tin trong access token */
 export interface AuthPayload {
@@ -8,11 +9,21 @@ export interface AuthPayload {
   name: string;
   tenantId?: string;
   status?: string;
+  /** Có khi Super Admin đăng nhập thay chủ salon: tên Super Admin */
+  impersonatedBy?: string;
 }
 
-/** Tên Super Admin đang thao tác (lấy từ token đã được guard xác thực) để ghi nhật ký */
-export function adminActorName(req: { auth?: AuthPayload }): string {
-  return req.auth?.kind === "admin" && req.auth.name ? req.auth.name : "Super Admin";
+/**
+ * Tên Super Admin đang thao tác để ghi nhật ký. Đọc từ DB (không lấy tên trong token)
+ * để tên mới có hiệu lực ngay sau khi admin đổi tên hiển thị.
+ */
+export async function adminActorName(req: { auth?: AuthPayload }): Promise<string> {
+  if (req.auth?.kind !== "admin") return "Super Admin";
+  const admin = await prisma.sysAdmin.findUnique({
+    where: { id: req.auth.sub },
+    select: { name: true },
+  });
+  return admin?.name || req.auth.name || "Super Admin";
 }
 
 /** Gắn lên controller/handler không yêu cầu đăng nhập */
@@ -20,8 +31,9 @@ export const IS_PUBLIC = "isPublic";
 export const Public = () => SetMetadata(IS_PUBLIC, true);
 
 /**
- * Cho phép thao tác ghi khi salon đang bị tạm ngưng (chế độ chỉ xem).
- * Chỉ dùng cho việc salon cần làm để được mở lại, ví dụ gửi yêu cầu mua / gia hạn gói.
+ * Cho phép thao tác ghi khi salon đang ở chế độ chỉ xem (bị tạm ngưng hoặc hết hạn gói).
+ * Chỉ dùng cho việc salon cần làm để được mở lại (gửi yêu cầu mua / gia hạn gói) hoặc thao tác
+ * không đổi dữ liệu nghiệp vụ (đánh dấu đã đọc thông báo).
  */
 export const ALLOW_WHEN_TENANT_SUSPENDED = "allowWhenTenantSuspended";
 export const AllowWhenTenantSuspended = () =>

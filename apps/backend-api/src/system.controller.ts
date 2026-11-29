@@ -12,7 +12,10 @@ import {
 import { Request } from "express";
 import { prisma, Prisma } from "@salon/database";
 import { writeAuditLog } from "./system-log";
-import { AuthPayload, adminActorName } from "./security/auth";
+import { assertInList } from "./prisma-errors";
+
+const AUDIT_STATUSES = ["SUCCESS", "FAILED", "WARN"] as const;
+import { AllowWhenTenantSuspended, AuthPayload, adminActorName } from "./security/auth";
 
 const SETTING_KEYS = ["sms", "email", "payment", "bank"] as const;
 type SettingKey = (typeof SETTING_KEYS)[number];
@@ -43,40 +46,94 @@ function maskSetting(key: SettingKey, value: Record<string, unknown>) {
 export class SystemController {
   /* ------------------------------ Audit logs ------------------------------ */
 
+  /**
+   * Nhật ký hệ thống: lọc phía server và phân trang theo con trỏ (createdAt|id).
+   * from / to: yyyy-MM-dd theo giờ Việt Nam. Trả { items, nextCursor }.
+   */
   @Get("super-admin/audit-logs")
   async getAuditLogs(
     @Query("search") search?: string,
+    @Query("status") status?: string,
+    @Query("tenantId") tenantId?: string,
+    @Query("from") from?: string,
+    @Query("to") to?: string,
+    @Query("cursor") cursor?: string,
     @Query("limit") limit?: string,
   ) {
     try {
+      const take = Math.min(Math.max(Number(limit) || 50, 1), 200);
+      const and: Prisma.AuditLogWhereInput[] = [];
+
       const term = search?.trim();
-      const logs = await prisma.auditLog.findMany({
-        where: term
-          ? {
-              OR: [
-                { actor: { contains: term, mode: "insensitive" } },
-                { action: { contains: term, mode: "insensitive" } },
-                { path: { contains: term, mode: "insensitive" } },
-              ],
-            }
-          : undefined,
-        orderBy: { createdAt: "desc" },
-        take: Math.min(Number(limit) || 200, 500),
+      if (term) {
+        and.push({
+          OR: [
+            { actor: { contains: term, mode: "insensitive" } },
+            { action: { contains: term, mode: "insensitive" } },
+            { path: { contains: term, mode: "insensitive" } },
+          ],
+        });
+      }
+      if (status) {
+        and.push({ status: assertInList(status, AUDIT_STATUSES, "Trạng thái nhật ký") });
+      }
+      if (tenantId === "system") and.push({ tenantId: null });
+      else if (tenantId) and.push({ tenantId });
+
+      const isDate = (v?: string) => !!v && /^\d{4}-\d{2}-\d{2}$/.test(v);
+      if (from) {
+        if (!isDate(from)) throw new HttpException("Ngày bắt đầu không hợp lệ", HttpStatus.BAD_REQUEST);
+        and.push({ createdAt: { gte: new Date(`${from}T00:00:00+07:00`) } });
+      }
+      if (to) {
+        if (!isDate(to)) throw new HttpException("Ngày kết thúc không hợp lệ", HttpStatus.BAD_REQUEST);
+        and.push({ createdAt: { lte: new Date(`${to}T23:59:59.999+07:00`) } });
+      }
+      if (cursor) {
+        const [iso, id] = cursor.split("|");
+        const at = new Date(iso);
+        if (!id || Number.isNaN(at.getTime())) {
+          throw new HttpException("Con trỏ phân trang không hợp lệ", HttpStatus.BAD_REQUEST);
+        }
+        and.push({ OR: [{ createdAt: { lt: at } }, { createdAt: at, id: { lt: id } }] });
+      }
+
+      const rows = await prisma.auditLog.findMany({
+        where: and.length ? { AND: and } : undefined,
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        take: take + 1,
       });
-      return logs.map((log) => ({
-        id: log.id,
-        timestamp: log.createdAt.toISOString(),
-        actor: log.actor,
-        role: log.role,
-        action: log.action,
-        ip: log.ip || "—",
-        status: log.status,
-        path: log.path,
-        payload: log.payload ? JSON.stringify(log.payload) : "{}",
-      }));
+      const page = rows.slice(0, take);
+
+      // Tên salon cho cột "Salon" (nhật ký không có quan hệ khóa ngoại tới tenants)
+      const ids = [...new Set(page.map((l) => l.tenantId).filter((v): v is string => !!v))];
+      const tenants = ids.length
+        ? await prisma.tenant.findMany({ where: { id: { in: ids } }, select: { id: true, name: true } })
+        : [];
+      const tenantName = new Map(tenants.map((t) => [t.id, t.name]));
+
+      const last = page[page.length - 1];
+      return {
+        items: page.map((log) => ({
+          id: log.id,
+          timestamp: log.createdAt.toISOString(),
+          actor: log.actor,
+          role: log.role,
+          action: log.action,
+          ip: log.ip || "—",
+          status: log.status,
+          path: log.path,
+          tenantId: log.tenantId,
+          tenantName: log.tenantId ? (tenantName.get(log.tenantId) ?? "Salon đã xóa") : null,
+          payload: log.payload ? JSON.stringify(log.payload) : "{}",
+        })),
+        nextCursor:
+          rows.length > take && last ? `${last.createdAt.toISOString()}|${last.id}` : null,
+      };
     } catch (error) {
+      if (error instanceof HttpException) throw error;
       throw new HttpException(
-        `Failed to fetch audit logs: ${(error as any).message}`,
+        `Không tải được nhật ký: ${(error as any).message}`,
         HttpStatus.INTERNAL_SERVER_ERROR,
       );
     }
@@ -133,6 +190,7 @@ export class SystemController {
     return this.listNotifications(tenantId);
   }
 
+  @AllowWhenTenantSuspended()
   @Put("tenants/:tenantId/notifications/read-all")
   async readAllTenantNotifications(@Param("tenantId") tenantId: string) {
     await prisma.notification.updateMany({
@@ -142,6 +200,7 @@ export class SystemController {
     return this.listNotifications(tenantId);
   }
 
+  @AllowWhenTenantSuspended()
   @Put("tenants/:tenantId/notifications/:id/read")
   async readTenantNotification(
     @Param("tenantId") tenantId: string,
@@ -210,7 +269,7 @@ export class SystemController {
     );
     await writeAuditLog({
       req,
-      actor: adminActorName(req as Request & { auth?: AuthPayload }),
+      actor: await adminActorName(req as Request & { auth?: AuthPayload }),
       role: "Super Admin",
       action: `Cập nhật cấu hình tích hợp "${key}"`,
       status: "WARN",

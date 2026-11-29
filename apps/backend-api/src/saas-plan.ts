@@ -1,3 +1,4 @@
+import { HttpException, HttpStatus } from "@nestjs/common";
 import { prisma, Prisma } from "@salon/database";
 import { isUniqueViolation } from "./prisma-errors";
 
@@ -97,4 +98,42 @@ export async function createSaasInvoiceWithNumber<T extends Prisma.SaasInvoiceIn
     }
   }
   throw new Error("Không sinh được số hóa đơn, vui lòng thử lại");
+}
+
+/* ------------------------------ Hạn mức gói ------------------------------ */
+
+/** Hạn mức khi salon chưa gắn gói (dùng thử) — khớp với API subscription */
+export const FREE_LIMITS = { maxBranches: 1, maxStaff: 5 };
+
+/**
+ * Chặn tạo mới khi vượt hạn mức chi nhánh / nhân viên của gói (-1 = không giới hạn).
+ * Ném 403 kèm thông báo nâng cấp gói.
+ */
+export async function assertPlanQuota(
+  tenantId: string,
+  kind: "branches" | "staff",
+  adding = 1,
+) {
+  const tenant = await prisma.tenant.findUnique({
+    where: { id: tenantId },
+    select: { plan: { select: { name: true, maxBranches: true, maxStaff: true } } },
+  });
+  const planName = tenant?.plan?.name ?? "Dùng thử (Free)";
+  const max =
+    kind === "branches"
+      ? (tenant?.plan?.maxBranches ?? FREE_LIMITS.maxBranches)
+      : (tenant?.plan?.maxStaff ?? FREE_LIMITS.maxStaff);
+  if (max === -1) return;
+
+  const current =
+    kind === "branches"
+      ? await prisma.branch.count({ where: { tenantId, deletedAt: null } })
+      : await prisma.user.count({ where: { tenantId, deletedAt: null } });
+  if (current + adding > max) {
+    const label = kind === "branches" ? "chi nhánh" : "nhân viên";
+    throw new HttpException(
+      `${planName} cho phép tối đa ${max} ${label} (hiện có ${current}). Vui lòng nâng cấp gói để thêm ${label}.`,
+      HttpStatus.FORBIDDEN,
+    );
+  }
 }

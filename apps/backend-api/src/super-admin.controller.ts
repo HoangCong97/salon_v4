@@ -16,9 +16,10 @@ import { Request } from "express";
 import { assertInList, isNotFound, isUniqueViolation } from "./prisma-errors";
 import { computePlanPeriod, isPlanExpired, vnMonthKey, vnMonthStart } from "./saas-plan";
 import { normalizePhone } from "./phone";
-import { hashPassword } from "./security/password";
+import { hashPassword, verifyPassword } from "./security/password";
 import { invalidateTenantStatus } from "./security/tenant-status";
 import { AuthPayload, adminActorName } from "./security/auth";
+import { IMPERSONATION_CODE_TTL_MS, issueImpersonationCode } from "./security/impersonation";
 import { ensureStandardRolesAndPermissions } from "./staff.controller";
 import { NotificationGateway } from "./notification.gateway";
 import { createNotification, writeAuditLog, AuditStatus } from "./system-log";
@@ -28,7 +29,7 @@ export class SuperAdminController {
   constructor(private readonly notificationGateway: NotificationGateway) {}
 
   // Ghi nhật ký với tên Super Admin thật đang đăng nhập
-  private audit(
+  private async audit(
     req: Request,
     action: string,
     payload: Record<string, unknown>,
@@ -37,7 +38,7 @@ export class SuperAdminController {
   ) {
     return writeAuditLog({
       req,
-      actor: adminActorName(req as Request & { auth?: AuthPayload }),
+      actor: await adminActorName(req as Request & { auth?: AuthPayload }),
       role: "Super Admin",
       action,
       payload,
@@ -1217,6 +1218,116 @@ export class SuperAdminController {
         HttpStatus.INTERNAL_SERVER_ERROR,
       );
     }
+  }
+
+  // 11d. ĐĂNG NHẬP THAY CHỦ SALON: cấp mã dùng một lần (60 giây) để mở tenant-portal
+  @Post("tenants/:id/impersonate")
+  async impersonateOwner(@Param("id") id: string, @Req() req: Request) {
+    try {
+      const tenant = await this.requireTenant(id);
+      const owner = await this.findOwnerAccount(id);
+      if (!owner) {
+        throw new HttpException(
+          "Salon chưa có tài khoản chủ salon, hãy tạo tài khoản trước",
+          HttpStatus.CONFLICT,
+        );
+      }
+      const adminName = await adminActorName(req as Request & { auth?: AuthPayload });
+      const code = issueImpersonationCode({ userId: owner.id, tenantId: id, adminName });
+      await this.audit(
+        req,
+        `Cấp quyền đăng nhập thay chủ salon "${tenant.name}" (Tài khoản: ${owner.loginId})`,
+        { tenantId: id, loginId: owner.loginId },
+        id,
+        "WARN",
+      );
+      return { code, expiresInSeconds: IMPERSONATION_CODE_TTL_MS / 1000 };
+    } catch (error) {
+      if (error instanceof HttpException) throw error;
+      throw new HttpException(
+        `Không đăng nhập thay được: ${(error as any).message}`,
+        HttpStatus.INTERNAL_SERVER_ERROR,
+      );
+    }
+  }
+
+  /* ---------------------- Hồ sơ Super Admin đang đăng nhập ---------------------- */
+
+  private async requireCurrentAdmin(req: Request) {
+    const auth = (req as Request & { auth?: AuthPayload }).auth;
+    const admin = auth?.kind === "admin"
+      ? await prisma.sysAdmin.findUnique({ where: { id: auth.sub } })
+      : null;
+    if (!admin) {
+      throw new HttpException("Phiên đăng nhập không hợp lệ", HttpStatus.UNAUTHORIZED);
+    }
+    return admin;
+  }
+
+  private toAdminProfile(a: { id: string; username: string; name: string; lastLoginAt: Date | null; createdAt: Date }) {
+    return {
+      id: a.id,
+      username: a.username,
+      name: a.name,
+      lastLoginAt: a.lastLoginAt ? a.lastLoginAt.toISOString() : null,
+      createdAt: a.createdAt.toISOString(),
+    };
+  }
+
+  @Get("me")
+  async getMe(@Req() req: Request) {
+    return this.toAdminProfile(await this.requireCurrentAdmin(req));
+  }
+
+  // Đổi tên hiển thị (dùng trong nhật ký hệ thống)
+  @Put("me")
+  async updateMe(@Body() body: { name?: string }, @Req() req: Request) {
+    const admin = await this.requireCurrentAdmin(req);
+    const name = body.name?.trim();
+    if (!name || name.length > 100) {
+      throw new HttpException("Tên hiển thị là bắt buộc (tối đa 100 ký tự)", HttpStatus.BAD_REQUEST);
+    }
+    const updated = await prisma.sysAdmin.update({ where: { id: admin.id }, data: { name } });
+    await writeAuditLog({
+      req,
+      actor: updated.name,
+      role: "Super Admin",
+      action: `Đổi tên hiển thị Super Admin "${admin.name}" → "${updated.name}"`,
+      payload: { username: admin.username },
+    });
+    return this.toAdminProfile(updated);
+  }
+
+  // Đổi mật khẩu của chính mình: phải nhập đúng mật khẩu hiện tại
+  @Put("me/password")
+  async changeMyPassword(
+    @Body() body: { currentPassword?: string; newPassword?: string },
+    @Req() req: Request,
+  ) {
+    const admin = await this.requireCurrentAdmin(req);
+    const newPassword = body.newPassword || "";
+    if (!(await verifyPassword(body.currentPassword || "", admin.passwordHash))) {
+      throw new HttpException("Mật khẩu hiện tại không đúng", HttpStatus.BAD_REQUEST);
+    }
+    if (newPassword.length < 8) {
+      throw new HttpException("Mật khẩu mới phải có ít nhất 8 ký tự", HttpStatus.BAD_REQUEST);
+    }
+    if (newPassword === body.currentPassword) {
+      throw new HttpException("Mật khẩu mới phải khác mật khẩu hiện tại", HttpStatus.BAD_REQUEST);
+    }
+    await prisma.sysAdmin.update({
+      where: { id: admin.id },
+      data: { passwordHash: await hashPassword(newPassword) },
+    });
+    await writeAuditLog({
+      req,
+      actor: admin.name,
+      role: "Super Admin",
+      action: "Super Admin đổi mật khẩu",
+      status: "WARN",
+      payload: { username: admin.username },
+    });
+    return { ok: true };
   }
 
   // 12. GET INVOICES FOR A TENANT
