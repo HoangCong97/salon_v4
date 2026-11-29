@@ -21,6 +21,8 @@ interface TenantModalsProps {
     email: string;
     plan: string;
     address: string;
+    password: string;
+    confirmPassword: string;
   };
   setNewSalon: React.Dispatch<
     React.SetStateAction<{
@@ -30,6 +32,8 @@ interface TenantModalsProps {
       email: string;
       plan: string;
       address: string;
+      password: string;
+      confirmPassword: string;
     }>
   >;
   plans: PlanData[];
@@ -286,6 +290,64 @@ export const TenantModals: React.FC<TenantModalsProps> = ({
                     }
                   />
                 </div>
+
+                <div
+                  style={{
+                    display: "grid",
+                    gridTemplateColumns: "1fr 1fr",
+                    gap: "14px",
+                  }}
+                >
+                  <div className="form-group" style={{ marginBottom: 0 }}>
+                    <label className="form-label">
+                      Mật Khẩu Chủ Salon{" "}
+                      <span style={{ color: "var(--color-danger)" }}>*</span>
+                    </label>
+                    <input
+                      type="password"
+                      className="form-input"
+                      placeholder="Tối thiểu 6 ký tự"
+                      autoComplete="new-password"
+                      minLength={6}
+                      value={newSalon.password}
+                      onChange={(e) =>
+                        setNewSalon({ ...newSalon, password: e.target.value })
+                      }
+                      required
+                    />
+                  </div>
+                  <div className="form-group" style={{ marginBottom: 0 }}>
+                    <label className="form-label">
+                      Nhập Lại Mật Khẩu{" "}
+                      <span style={{ color: "var(--color-danger)" }}>*</span>
+                    </label>
+                    <input
+                      type="password"
+                      className="form-input"
+                      placeholder="Nhập lại mật khẩu"
+                      autoComplete="new-password"
+                      value={newSalon.confirmPassword}
+                      onChange={(e) =>
+                        setNewSalon({
+                          ...newSalon,
+                          confirmPassword: e.target.value,
+                        })
+                      }
+                      required
+                    />
+                  </div>
+                </div>
+                <p
+                  style={{
+                    margin: "-6px 0 0",
+                    fontSize: "12.5px",
+                    color: "var(--text-secondary)",
+                    lineHeight: 1.5,
+                  }}
+                >
+                  Chủ salon đăng nhập bằng <b>số điện thoại</b> ở cả ô "Cửa
+                  hàng" và "ID đăng nhập", cùng mật khẩu trên.
+                </p>
 
                 <div
                   style={{

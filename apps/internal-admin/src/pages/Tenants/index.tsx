@@ -49,6 +49,8 @@ const Tenants: React.FC = () => {
     email: "",
     plan: "FREE",
     address: "",
+    password: "",
+    confirmPassword: "",
   });
 
   // Form State for editing an existing Salon
@@ -218,6 +220,14 @@ const Tenants: React.FC = () => {
       alert("Vui lòng nhập tên salon, tên chủ sở hữu và số điện thoại!");
       return;
     }
+    if (newSalon.password.length < 6) {
+      alert("Mật khẩu của chủ salon phải có ít nhất 6 ký tự!");
+      return;
+    }
+    if (newSalon.password !== newSalon.confirmPassword) {
+      alert("Mật khẩu nhập lại không khớp!");
+      return;
+    }
 
     try {
       const res = await adminFetch(`${API_BASE}/super-admin/tenants`, {
@@ -230,6 +240,7 @@ const Tenants: React.FC = () => {
           email: newSalon.email,
           plan: newSalon.plan,
           address: newSalon.address,
+          password: newSalon.password,
         }),
       });
       if (res.ok) {
@@ -243,9 +254,15 @@ const Tenants: React.FC = () => {
           email: "",
           plan: "FREE",
           address: "",
+          password: "",
+          confirmPassword: "",
         });
+        alert(
+          `Đã tạo salon "${created.name}".\n\nThông tin đăng nhập của chủ salon:\n• Cửa hàng: ${created.phone}\n• ID đăng nhập: ${created.ownerLoginId}\n• Mật khẩu: mật khẩu bạn vừa nhập`,
+        );
       } else {
-        alert("Lỗi khi thêm Salon mới!");
+        const err = await res.json().catch(() => null);
+        alert(err?.message || "Lỗi khi thêm Salon mới!");
       }
     } catch (error) {
       console.error("Failed to create tenant:", error);
