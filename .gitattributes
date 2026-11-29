@@ -1,0 +1,5 @@
+# Prisma lưu checksum của từng file migration khi áp lên DB.
+# Giữ LF cố định để checkout trên Windows (core.autocrlf=true) không làm đổi checksum
+# → tránh lỗi "migration was modified after it was applied" và bị đòi reset DB.
+packages/database/prisma/migrations/**/*.sql text eol=lf
+packages/database/prisma/migrations/migration_lock.toml text eol=lf
