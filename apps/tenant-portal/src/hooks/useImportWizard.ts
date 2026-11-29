@@ -82,8 +82,8 @@ export function useImportWizard(targetSchema: TargetField[]) {
           .map((row) => headers.map((h) => row[h]?.toString() || ""));
         setSampleRows(samples);
 
-        // Call backend API to analyze mapping suggestions using DeepSeek
-        await getMappingSuggestions(headers, samples);
+        // Gợi ý ghép cột theo quy tắc từ backend (không dùng AI)
+        await getMappingSuggestions(headers);
       } catch (err: any) {
         setError(
           err.message || "Không thể đọc file. Vui lòng kiểm tra lại định dạng.",
@@ -100,20 +100,19 @@ export function useImportWizard(targetSchema: TargetField[]) {
     reader.readAsArrayBuffer(file);
   };
 
-  // Request AI mapping suggestions from backend
-  const getMappingSuggestions = async (headers: string[], samples: any[][]) => {
+  // Lấy gợi ý ghép cột từ backend
+  const getMappingSuggestions = async (headers: string[]) => {
     try {
       const res = await authFetch("http://localhost:3000/api/import/analyze", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           fileHeaders: headers,
-          sampleRows: samples,
           targetSchema,
         }),
       });
 
-      if (!res.ok) throw new Error("Không thể phân tích file bằng AI");
+      if (!res.ok) throw new Error("Không thể phân tích file");
       const data = await res.json();
 
       // Convert mapping array to key-value map: File Header -> Target Field

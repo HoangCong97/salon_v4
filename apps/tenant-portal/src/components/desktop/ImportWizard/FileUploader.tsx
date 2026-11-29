@@ -112,10 +112,10 @@ export const FileUploader: React.FC<FileUploaderProps> = ({
                   marginBottom: "6px",
                 }}
               >
-                Đang phân tích file bằng AI...
+                Đang phân tích file...
               </h4>
               <p style={{ color: "var(--text-secondary)", fontSize: "13px" }}>
-                DeepSeek đang tự động đối chiếu các tiêu đề cột dữ liệu của bạn.
+                Hệ thống đang tự động đối chiếu các tiêu đề cột dữ liệu của bạn.
               </p>
             </div>
           </>

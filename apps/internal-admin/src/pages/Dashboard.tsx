@@ -47,7 +47,6 @@ const Dashboard: React.FC = () => {
     twilio: { loading: true, status: null, latency: null },
     sendgrid: { loading: true, status: null, latency: null },
     vnpay: { loading: true, status: null, latency: null },
-    ai: { loading: true, status: null, latency: null },
   });
 
   const getMetricDetails = (
@@ -90,7 +89,7 @@ const Dashboard: React.FC = () => {
       }
     }
 
-    // External APIs (SendGrid, VNPAY, Twilio, DeepSeek)
+    // External APIs (SendGrid, VNPAY, Twilio)
     if (lat < 300) {
       return {
         text: `Tốt (Ping: ${lat}ms)`,
@@ -155,10 +154,6 @@ const Dashboard: React.FC = () => {
     fetchHealthForItem(
       "vnpay",
       "http://localhost:3000/api/super-admin/dashboard/health/vnpay",
-    );
-    fetchHealthForItem(
-      "ai",
-      "http://localhost:3000/api/super-admin/dashboard/health/ai",
     );
   };
 
@@ -981,11 +976,6 @@ const Dashboard: React.FC = () => {
                 {
                   key: "vnpay",
                   name: "VNPAY Payment IPN Gateway",
-                  isDb: false,
-                },
-                {
-                  key: "ai",
-                  name: "DeepSeek AI Mapping API (Core Engine)",
                   isDb: false,
                 },
               ];

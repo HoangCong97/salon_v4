@@ -18,7 +18,7 @@ export class ImportEngineController {
   ) {}
 
   /**
-   * Endpoint to analyze file headers using DeepSeek.
+   * Gợi ý ghép cột file → trường dữ liệu (theo quy tắc, không dùng AI).
    * POST /api/import/analyze
    */
   @Post("analyze")
@@ -26,7 +26,6 @@ export class ImportEngineController {
     @Body()
     body: {
       fileHeaders: string[];
-      sampleRows: any[][];
       targetSchema: Array<{
         field: string;
         label: string;
@@ -36,7 +35,7 @@ export class ImportEngineController {
       }>;
     },
   ) {
-    const { fileHeaders, sampleRows, targetSchema } = body;
+    const { fileHeaders, targetSchema } = body;
     if (!fileHeaders || !Array.isArray(fileHeaders)) {
       throw new HttpException(
         "fileHeaders must be an array of strings",
@@ -50,11 +49,7 @@ export class ImportEngineController {
       );
     }
 
-    return await this.importEngineService.analyzeMapping(
-      fileHeaders,
-      sampleRows || [],
-      targetSchema,
-    );
+    return this.importEngineService.analyzeMapping(fileHeaders, targetSchema);
   }
 
   /**

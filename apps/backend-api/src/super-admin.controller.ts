@@ -189,13 +189,10 @@ export class SuperAdminController {
       await prisma.$queryRaw`SELECT 1`;
       const dbLatency = Date.now() - dbStart;
 
-      const aiUrl = process.env.AI_BASE_URL || "https://api.deepseek.com";
-
-      const [twilio, sendgrid, vnpay, ai] = await Promise.all([
+      const [twilio, sendgrid, vnpay] = await Promise.all([
         this.pingServiceHelper("https://api.twilio.com"),
         this.pingServiceHelper("https://api.sendgrid.com"),
         this.pingServiceHelper("https://sandbox.vnpayment.vn"),
-        this.pingServiceHelper(aiUrl),
       ]);
 
       return {
@@ -203,7 +200,6 @@ export class SuperAdminController {
         twilio,
         sendgrid,
         vnpay,
-        ai,
       };
     } catch (error) {
       throw new HttpException(
@@ -238,12 +234,6 @@ export class SuperAdminController {
   @Get("dashboard/health/vnpay")
   async getVnpayHealth() {
     return this.pingServiceHelper("https://sandbox.vnpayment.vn");
-  }
-
-  @Get("dashboard/health/ai")
-  async getAiHealth() {
-    const aiUrl = process.env.AI_BASE_URL || "https://api.deepseek.com";
-    return this.pingServiceHelper(aiUrl);
   }
 
   private async pingServiceHelper(
