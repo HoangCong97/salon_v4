@@ -12,6 +12,7 @@ import {
 import { Request } from "express";
 import { prisma, Prisma } from "@salon/database";
 import { writeAuditLog } from "./system-log";
+import { AuthPayload, adminActorName } from "./security/auth";
 
 const SETTING_KEYS = ["sms", "email", "payment", "bank"] as const;
 type SettingKey = (typeof SETTING_KEYS)[number];
@@ -209,7 +210,7 @@ export class SystemController {
     );
     await writeAuditLog({
       req,
-      actor: "Super Admin",
+      actor: adminActorName(req as Request & { auth?: AuthPayload }),
       role: "Super Admin",
       action: `Cập nhật cấu hình tích hợp "${key}"`,
       status: "WARN",

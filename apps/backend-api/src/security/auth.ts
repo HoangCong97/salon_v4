@@ -10,6 +10,11 @@ export interface AuthPayload {
   status?: string;
 }
 
+/** Tên Super Admin đang thao tác (lấy từ token đã được guard xác thực) để ghi nhật ký */
+export function adminActorName(req: { auth?: AuthPayload }): string {
+  return req.auth?.kind === "admin" && req.auth.name ? req.auth.name : "Super Admin";
+}
+
 /** Gắn lên controller/handler không yêu cầu đăng nhập */
 export const IS_PUBLIC = "isPublic";
 export const Public = () => SetMetadata(IS_PUBLIC, true);

@@ -13,10 +13,12 @@ import {
 import { prisma } from "@salon/database";
 import { TENANT_STATUSES } from "@salon/shared-types";
 import { Request } from "express";
-import { assertInList, isUniqueViolation } from "./prisma-errors";
+import { assertInList, isNotFound, isUniqueViolation } from "./prisma-errors";
+import { computePlanPeriod, isPlanExpired, vnMonthKey, vnMonthStart } from "./saas-plan";
 import { normalizePhone } from "./phone";
 import { hashPassword } from "./security/password";
 import { invalidateTenantStatus } from "./security/tenant-status";
+import { AuthPayload, adminActorName } from "./security/auth";
 import { ensureStandardRolesAndPermissions } from "./staff.controller";
 import { NotificationGateway } from "./notification.gateway";
 import { createNotification, writeAuditLog, AuditStatus } from "./system-log";
@@ -25,7 +27,7 @@ import { createNotification, writeAuditLog, AuditStatus } from "./system-log";
 export class SuperAdminController {
   constructor(private readonly notificationGateway: NotificationGateway) {}
 
-  // Internal-admin chưa có đăng nhập riêng nên mọi thao tác ghi nhận là Super Admin
+  // Ghi nhật ký với tên Super Admin thật đang đăng nhập
   private audit(
     req: Request,
     action: string,
@@ -35,7 +37,7 @@ export class SuperAdminController {
   ) {
     return writeAuditLog({
       req,
-      actor: "Super Admin",
+      actor: adminActorName(req as Request & { auth?: AuthPayload }),
       role: "Super Admin",
       action,
       payload,
@@ -48,87 +50,56 @@ export class SuperAdminController {
   @Get("dashboard/stats")
   async getDashboardStats() {
     try {
-      // Parallel DB queries for tenants data, branch count, and booking count
-      const [tenants, totalBranches, totalBookings] = await Promise.all([
+      const now = new Date();
+      const [tenants, plans, totalBranches, totalBookings] = await Promise.all([
         prisma.tenant.findMany({
           where: { deletedAt: null },
           select: {
             status: true,
-            plan: {
-              select: {
-                code: true,
-                price: true,
-              },
-            },
+            planId: true,
+            planExpiresAt: true,
+            plan: { select: { price: true } },
           },
+        }),
+        prisma.saasPlan.findMany({
+          where: { deletedAt: null },
+          orderBy: { price: "asc" },
+          select: { id: true, code: true, name: true },
         }),
         prisma.branch.count({ where: { deletedAt: null } }),
         prisma.booking.count({ where: { deletedAt: null } }),
       ]);
 
-      // Calculate stats in a single pass in-memory
-      const totalTenantsCount = tenants.length;
       let activeTenantsCount = 0;
       let suspendedTenantsCount = 0;
       let pendingTenantsCount = 0;
+      let expiredTenantsCount = 0;
       let mrr = 0;
-      const plansDistribution = { premium: 0, basic: 0, free: 0 };
+      // Phân bổ theo từng gói đang có (không gộp gói lạ vào "Free")
+      const distribution = new Map<string, { code: string; name: string; count: number }>();
+      distribution.set("FREE", { code: "FREE", name: "Dùng thử (Free)", count: 0 });
+      for (const p of plans) distribution.set(p.id, { code: p.code, name: p.name, count: 0 });
 
       for (const t of tenants) {
+        const expired = isPlanExpired(t.planExpiresAt, now);
+        if (expired) expiredTenantsCount++;
         if (t.status === "ACTIVE") {
           activeTenantsCount++;
-          if (t.plan) {
-            mrr += Number(t.plan.price);
-          }
+          // MRR: chỉ tính salon đang hoạt động và gói trả phí còn hạn
+          if (t.plan && !expired) mrr += Number(t.plan.price);
         } else if (t.status === "SUSPENDED") {
           suspendedTenantsCount++;
         } else if (t.status === "PENDING") {
           pendingTenantsCount++;
         }
-
-        const planCode = t.plan ? t.plan.code.toUpperCase() : "FREE";
-        if (planCode === "PREMIUM") {
-          plansDistribution.premium++;
-        } else if (planCode === "BASIC") {
-          plansDistribution.basic++;
-        } else {
-          plansDistribution.free++;
-        }
+        const bucket = distribution.get(t.planId ?? "FREE") ?? distribution.get("FREE")!;
+        bucket.count++;
       }
 
-      // Tăng trưởng doanh thu SaaS: tổng hóa đơn đã thanh toán tháng này so với tháng trước
-      const now = new Date();
-      const thisMonthStart = new Date(now.getFullYear(), now.getMonth(), 1);
-      const lastMonthStart = new Date(now.getFullYear(), now.getMonth() - 1, 1);
-      const [thisMonthPaid, lastMonthPaid] = await Promise.all([
-        prisma.saasInvoice.aggregate({
-          _sum: { amount: true },
-          where: {
-            paymentStatus: "PAID",
-            deletedAt: null,
-            updatedAt: { gte: thisMonthStart },
-          },
-        }),
-        prisma.saasInvoice.aggregate({
-          _sum: { amount: true },
-          where: {
-            paymentStatus: "PAID",
-            deletedAt: null,
-            updatedAt: { gte: lastMonthStart, lt: thisMonthStart },
-          },
-        }),
-      ]);
-      const thisMonthRevenue = Number(thisMonthPaid._sum.amount ?? 0);
-      const lastMonthRevenue = Number(lastMonthPaid._sum.amount ?? 0);
-      const mrrGrowth =
-        lastMonthRevenue > 0
-          ? Math.round(
-              ((thisMonthRevenue - lastMonthRevenue) / lastMonthRevenue) * 1000,
-            ) / 10
-          : null;
-
-      // Doanh thu SaaS 6 tháng gần nhất (hóa đơn đã thanh toán, theo tháng duyệt)
-      const historyStart = new Date(now.getFullYear(), now.getMonth() - 5, 1);
+      // Doanh thu SaaS theo tháng (giờ VN): hóa đơn đã thanh toán, tính theo ngày duyệt
+      const thisMonthStart = vnMonthStart(0, now);
+      const lastMonthStart = vnMonthStart(-1, now);
+      const historyStart = vnMonthStart(-5, now);
       const paidInvoices = await prisma.saasInvoice.findMany({
         where: {
           paymentStatus: "PAID",
@@ -138,18 +109,23 @@ export class SuperAdminController {
         select: { amount: true, updatedAt: true },
       });
       const mrrHistory = Array.from({ length: 6 }, (_, i) => {
-        const d = new Date(now.getFullYear(), now.getMonth() - 5 + i, 1);
-        return {
-          month: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`,
-          label: `T${d.getMonth() + 1}`,
-          revenue: 0,
-        };
+        const start = vnMonthStart(i - 5, now);
+        const key = vnMonthKey(start);
+        return { month: key, label: `T${Number(key.slice(5))}`, revenue: 0 };
       });
+      let thisMonthRevenue = 0;
+      let lastMonthRevenue = 0;
       for (const inv of paidInvoices) {
-        const key = `${inv.updatedAt.getFullYear()}-${String(inv.updatedAt.getMonth() + 1).padStart(2, "0")}`;
-        const bucket = mrrHistory.find((m) => m.month === key);
-        if (bucket) bucket.revenue += Number(inv.amount);
+        const amount = Number(inv.amount);
+        const bucket = mrrHistory.find((m) => m.month === vnMonthKey(inv.updatedAt));
+        if (bucket) bucket.revenue += amount;
+        if (inv.updatedAt >= thisMonthStart) thisMonthRevenue += amount;
+        else if (inv.updatedAt >= lastMonthStart) lastMonthRevenue += amount;
       }
+      const mrrGrowth =
+        lastMonthRevenue > 0
+          ? Math.round(((thisMonthRevenue - lastMonthRevenue) / lastMonthRevenue) * 1000) / 10
+          : null;
 
       // Thời gian backend chạy liên tục kể từ lần khởi động gần nhất
       const uptimeSeconds = Math.floor(process.uptime());
@@ -170,114 +146,180 @@ export class SuperAdminController {
         thisMonthRevenue,
         lastMonthRevenue,
         startedAt: new Date(Date.now() - uptimeSeconds * 1000).toISOString(),
-        totalTenants: totalTenantsCount,
+        totalTenants: tenants.length,
         activeTenants: activeTenantsCount,
         suspendedTenants: suspendedTenantsCount,
         pendingTenants: pendingTenantsCount,
+        expiredTenants: expiredTenantsCount,
         totalBranches,
         totalBookings,
-        plansDistribution,
+        plansDistribution: [...distribution.values()],
         uptime,
       };
     } catch (error) {
       throw new HttpException(
-        `Failed to fetch stats: ${(error as any).message}`,
+        `Không tải được thống kê: ${(error as any).message}`,
         HttpStatus.INTERNAL_SERVER_ERROR,
       );
     }
   }
 
-  // 1b. GET DASHBOARD HEALTH
+  // 1b. TÌNH TRẠNG HỆ THỐNG: chỉ báo những gì kiểm tra được thật.
+  // SMS / Email / cổng thanh toán chưa được backend sử dụng → báo "Chưa tích hợp", không giả trạng thái.
   @Get("dashboard/health")
   async getDashboardHealth() {
-    try {
-      const dbStart = Date.now();
-      await prisma.$queryRaw`SELECT 1`;
-      const dbLatency = Date.now() - dbStart;
-
-      const [twilio, sendgrid, vnpay] = await Promise.all([
-        this.pingServiceHelper("https://api.twilio.com"),
-        this.pingServiceHelper("https://api.sendgrid.com"),
-        this.pingServiceHelper("https://sandbox.vnpayment.vn"),
-      ]);
-
-      return {
-        database: { status: "UP", latency: dbLatency },
-        twilio,
-        sendgrid,
-        vnpay,
-      };
-    } catch (error) {
-      throw new HttpException(
-        `Failed to fetch health metrics: ${(error as any).message}`,
-        HttpStatus.INTERNAL_SERVER_ERROR,
-      );
-    }
+    return {
+      database: await this.checkDatabase(),
+      integrations: [
+        { key: "sms", name: "Gửi SMS", status: "NOT_INTEGRATED" },
+        { key: "email", name: "Gửi Email", status: "NOT_INTEGRATED" },
+        { key: "payment", name: "Cổng thanh toán online", status: "NOT_INTEGRATED" },
+      ],
+    };
   }
 
-  // 1c. INDIVIDUAL DYNAMIC HEALTH CHECKS
   @Get("dashboard/health/database")
   async getDatabaseHealth() {
+    return this.checkDatabase();
+  }
+
+  private async checkDatabase(): Promise<{ status: "UP" | "DOWN"; latency: number }> {
     const start = Date.now();
     try {
       await prisma.$queryRaw`SELECT 1`;
       return { status: "UP", latency: Date.now() - start };
-    } catch (error) {
+    } catch {
       return { status: "DOWN", latency: Date.now() - start };
     }
   }
 
-  @Get("dashboard/health/twilio")
-  async getTwilioHealth() {
-    return this.pingServiceHelper("https://api.twilio.com");
-  }
-
-  @Get("dashboard/health/sendgrid")
-  async getSendgridHealth() {
-    return this.pingServiceHelper("https://api.sendgrid.com");
-  }
-
-  @Get("dashboard/health/vnpay")
-  async getVnpayHealth() {
-    return this.pingServiceHelper("https://sandbox.vnpayment.vn");
-  }
-
-  private async pingServiceHelper(
-    url: string,
-  ): Promise<{ status: string; latency: number }> {
-    const start = Date.now();
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 3000);
-
-    try {
-      const res = await fetch(url, {
-        method: "HEAD",
-        signal: controller.signal,
-        headers: { "User-Agent": "Node-Fetch" },
-      });
-      clearTimeout(timeoutId);
-      const latency = Date.now() - start;
-      if (res.status >= 500) {
-        return { status: "DOWN", latency };
-      }
-      return { status: "UP", latency };
-    } catch (error) {
-      clearTimeout(timeoutId);
-      return { status: "DOWN", latency: Date.now() - start };
-    }
-  }
-
-  // 2. GET ALL SAAS PLANS
+  // 2. GET ALL SAAS PLANS (kèm số salon đang dùng để biết gói nào xóa được)
   @Get("plans")
   async getPlans() {
     try {
-      return await prisma.saasPlan.findMany({
+      const plans = await prisma.saasPlan.findMany({
         where: { deletedAt: null },
         orderBy: { price: "asc" },
+        include: { _count: { select: { tenants: { where: { deletedAt: null } } } } },
       });
+      return plans.map(({ _count, ...p }) => ({ ...p, tenantCount: _count.tenants }));
     } catch (error) {
       throw new HttpException(
-        `Failed to fetch plans: ${(error as any).message}`,
+        `Không tải được danh sách gói: ${(error as any).message}`,
+        HttpStatus.INTERNAL_SERVER_ERROR,
+      );
+    }
+  }
+
+  /** Kiểm tra dữ liệu gói. `partial` = cho phép bỏ trống trường (khi sửa) */
+  private parsePlanInput(
+    body: {
+      name?: unknown;
+      price?: unknown;
+      maxBranches?: unknown;
+      maxStaff?: unknown;
+      features?: unknown;
+    },
+    partial: boolean,
+  ) {
+    const data: {
+      name?: string;
+      price?: number;
+      maxBranches?: number;
+      maxStaff?: number;
+      features?: string[];
+    } = {};
+
+    if (body.name !== undefined || !partial) {
+      const name = typeof body.name === "string" ? body.name.trim() : "";
+      if (!name) throw new HttpException("Tên gói là bắt buộc", HttpStatus.BAD_REQUEST);
+      data.name = name;
+    }
+    if (body.price !== undefined || !partial) {
+      const price = Number(body.price);
+      if (!Number.isFinite(price) || price < 0 || !Number.isInteger(price)) {
+        throw new HttpException("Giá gói phải là số nguyên ≥ 0", HttpStatus.BAD_REQUEST);
+      }
+      data.price = price;
+    }
+    // Hạn mức: số nguyên ≥ 1, hoặc -1 / "Không giới hạn" = không giới hạn
+    const parseLimit = (value: unknown, label: string) => {
+      if (typeof value === "string" && value.includes("Không giới hạn")) return -1;
+      const n = Number(value);
+      if (!Number.isInteger(n) || (n < 1 && n !== -1)) {
+        throw new HttpException(
+          `${label} phải là số nguyên ≥ 1 (hoặc -1 = không giới hạn)`,
+          HttpStatus.BAD_REQUEST,
+        );
+      }
+      return n;
+    };
+    if (body.maxBranches !== undefined || !partial) {
+      data.maxBranches = parseLimit(body.maxBranches, "Số chi nhánh tối đa");
+    }
+    if (body.maxStaff !== undefined || !partial) {
+      data.maxStaff = parseLimit(body.maxStaff, "Số nhân viên tối đa");
+    }
+    if (body.features !== undefined) {
+      if (!Array.isArray(body.features) || body.features.some((f) => typeof f !== "string")) {
+        throw new HttpException("Danh sách tính năng không hợp lệ", HttpStatus.BAD_REQUEST);
+      }
+      data.features = (body.features as string[]).map((f) => f.trim()).filter(Boolean);
+    }
+    return data;
+  }
+
+  // 2b. TẠO GÓI MỚI
+  @Post("plans")
+  async createPlan(
+    @Body()
+    body: {
+      name?: string;
+      code?: string;
+      price?: number;
+      maxBranches?: unknown;
+      maxStaff?: unknown;
+      features?: string[];
+    },
+    @Req() req: Request,
+  ) {
+    try {
+      const code = (body.code || "").trim().toUpperCase();
+      if (!/^[A-Z0-9_]{2,30}$/.test(code)) {
+        throw new HttpException(
+          "Mã gói chỉ gồm chữ in hoa, số, gạch dưới (2–30 ký tự)",
+          HttpStatus.BAD_REQUEST,
+        );
+      }
+      if (code === "FREE") {
+        throw new HttpException(
+          'Mã "FREE" dành cho gói dùng thử, vui lòng chọn mã khác',
+          HttpStatus.BAD_REQUEST,
+        );
+      }
+      const data = this.parsePlanInput(body, false);
+      const plan = await prisma.saasPlan.create({
+        data: {
+          code,
+          name: data.name!,
+          price: data.price!,
+          maxBranches: data.maxBranches!,
+          maxStaff: data.maxStaff!,
+          features: data.features ?? [],
+        },
+      });
+      await this.audit(req, `Tạo gói dịch vụ mới ${plan.name} (${plan.code})`, { planId: plan.id, code }, null, "WARN");
+      return { ...plan, tenantCount: 0 };
+    } catch (error) {
+      if (error instanceof HttpException) throw error;
+      if (isUniqueViolation(error)) {
+        throw new HttpException(
+          "Mã gói đã tồn tại (kể cả gói đã xóa), vui lòng chọn mã khác",
+          HttpStatus.CONFLICT,
+        );
+      }
+      throw new HttpException(
+        `Không tạo được gói: ${(error as any).message}`,
         HttpStatus.INTERNAL_SERVER_ERROR,
       );
     }
@@ -289,59 +331,60 @@ export class SuperAdminController {
     @Param("id") id: string,
     @Body()
     body: {
-      price: number;
-      maxBranches: any;
-      maxStaff: any;
+      name?: string;
+      price?: number;
+      maxBranches?: unknown;
+      maxStaff?: unknown;
       features?: string[];
     },
     @Req() req: Request,
   ) {
     try {
-      // Parse values
-      let maxBranchesInt = 1;
-      if (typeof body.maxBranches === "number") {
-        maxBranchesInt = body.maxBranches;
-      } else if (typeof body.maxBranches === "string") {
-        maxBranchesInt = body.maxBranches.includes("Không giới hạn")
-          ? -1
-          : parseInt(body.maxBranches) || 1;
+      const data = this.parsePlanInput(body, true);
+      const existing = await prisma.saasPlan.findFirst({ where: { id, deletedAt: null } });
+      if (!existing) {
+        throw new HttpException("Không tìm thấy gói dịch vụ", HttpStatus.NOT_FOUND);
       }
-
-      let maxStaffInt = 5;
-      if (typeof body.maxStaff === "number") {
-        maxStaffInt = body.maxStaff;
-      } else if (typeof body.maxStaff === "string") {
-        maxStaffInt = body.maxStaff.includes("Không giới hạn")
-          ? -1
-          : parseInt(body.maxStaff) || 5;
-      }
-
-      const updateData: any = {
-        price: body.price,
-        maxBranches: maxBranchesInt,
-        maxStaff: maxStaffInt,
-        updatedAt: new Date(),
-      };
-
-      if (body.features) {
-        updateData.features = body.features;
-      }
-
-      const updatedPlan = await prisma.saasPlan.update({
-        where: { id },
-        data: updateData,
-      });
+      const updatedPlan = await prisma.saasPlan.update({ where: { id }, data });
       await this.audit(
         req,
         `Cập nhật giá & hạn mức gói ${updatedPlan.name}`,
-        { planId: id, ...body },
+        { planId: id, ...data },
         null,
         "WARN",
       );
       return updatedPlan;
     } catch (error) {
+      if (error instanceof HttpException) throw error;
       throw new HttpException(
-        `Failed to update plan: ${(error as any).message}`,
+        `Không cập nhật được gói: ${(error as any).message}`,
+        HttpStatus.INTERNAL_SERVER_ERROR,
+      );
+    }
+  }
+
+  // 3b. XÓA GÓI (xóa mềm) — chỉ khi không còn salon nào dùng
+  @Delete("plans/:id")
+  async deletePlan(@Param("id") id: string, @Req() req: Request) {
+    try {
+      const plan = await prisma.saasPlan.findFirst({ where: { id, deletedAt: null } });
+      if (!plan) {
+        throw new HttpException("Không tìm thấy gói dịch vụ", HttpStatus.NOT_FOUND);
+      }
+      const inUse = await prisma.tenant.count({ where: { planId: id, deletedAt: null } });
+      if (inUse > 0) {
+        throw new HttpException(
+          `Còn ${inUse} salon đang dùng gói này, hãy chuyển các salon sang gói khác trước khi xóa`,
+          HttpStatus.CONFLICT,
+        );
+      }
+      await prisma.saasPlan.update({ where: { id }, data: { deletedAt: new Date() } });
+      await this.audit(req, `Xóa gói dịch vụ ${plan.name} (${plan.code})`, { planId: id }, null, "WARN");
+      return { id };
+    } catch (error) {
+      if (error instanceof HttpException) throw error;
+      throw new HttpException(
+        `Không xóa được gói: ${(error as any).message}`,
         HttpStatus.INTERNAL_SERVER_ERROR,
       );
     }
@@ -353,28 +396,10 @@ export class SuperAdminController {
     try {
       const tenantsList = await prisma.tenant.findMany({
         where: { deletedAt: null },
-        include: {
-          plan: true,
-          _count: {
-            select: { branches: true },
-          },
-        },
+        include: this.tenantInclude,
         orderBy: { createdAt: "desc" },
       });
-
-      // Map count property to match frontend expectations
-      return tenantsList.map((t: any) => ({
-        id: t.id,
-        name: t.name,
-        owner: t.ownerName || "Chưa thiết lập",
-        phone: t.phone || "",
-        email: t.email || "",
-        address: t.address || "",
-        status: t.status,
-        plan: t.plan ? t.plan.code : "FREE",
-        branchesCount: t._count.branches,
-        createdAt: t.createdAt.toISOString(),
-      }));
+      return tenantsList.map((t) => this.toTenantDto(t));
     } catch (error) {
       throw new HttpException(
         `Failed to fetch tenants: ${(error as any).message}`,
@@ -451,11 +476,8 @@ export class SuperAdminController {
         );
       }
 
-      // Dùng thử 14 ngày; gói trả phí do admin cấp có hiệu lực 1 tháng (như khi duyệt hóa đơn)
-      const planStartedAt = new Date();
-      const planExpiresAt = new Date(planStartedAt);
-      if (plan) planExpiresAt.setMonth(planExpiresAt.getMonth() + 1);
-      else planExpiresAt.setDate(planExpiresAt.getDate() + 14);
+      // Dùng thử / gói trả phí theo quy tắc chung (saas-plan.ts)
+      const period = computePlanPeriod(plan);
 
       const passwordHash = await hashPassword(password);
 
@@ -468,10 +490,7 @@ export class SuperAdminController {
             email,
             address,
             status: "ACTIVE",
-            planId: plan ? plan.id : null,
-            planStatus: plan ? "ACTIVE" : "TRIAL",
-            planStartedAt,
-            planExpiresAt,
+            ...period,
           },
           include: { plan: true },
         });
@@ -582,6 +601,54 @@ export class SuperAdminController {
     }
   }
 
+  /** Salon chưa xóa; không có thì 404 */
+  private async requireTenant(id: string) {
+    const tenant = await prisma.tenant.findFirst({ where: { id, deletedAt: null } });
+    if (!tenant) {
+      throw new HttpException("Không tìm thấy salon", HttpStatus.NOT_FOUND);
+    }
+    return tenant;
+  }
+
+  private tenantInclude = {
+    plan: true,
+    _count: { select: { branches: { where: { deletedAt: null } } } },
+  } as const;
+
+  /** Dữ liệu salon trả về cho internal-admin (planStatus = EXPIRED khi đã quá hạn) */
+  private toTenantDto(t: {
+    id: string;
+    name: string;
+    ownerName: string | null;
+    phone: string | null;
+    email: string | null;
+    address: string | null;
+    status: string;
+    planStatus: string;
+    planStartedAt: Date | null;
+    planExpiresAt: Date | null;
+    createdAt: Date;
+    plan: { code: string; name: string } | null;
+    _count: { branches: number };
+  }) {
+    return {
+      id: t.id,
+      name: t.name,
+      owner: t.ownerName || "Chưa thiết lập",
+      phone: t.phone || "",
+      email: t.email || "",
+      address: t.address || "",
+      status: t.status,
+      plan: t.plan ? t.plan.code : "FREE",
+      planName: t.plan ? t.plan.name : "Dùng thử (Free)",
+      planStatus: isPlanExpired(t.planExpiresAt) ? "EXPIRED" : t.planStatus,
+      planStartedAt: t.planStartedAt ? t.planStartedAt.toISOString() : null,
+      planExpiresAt: t.planExpiresAt ? t.planExpiresAt.toISOString() : null,
+      branchesCount: t._count.branches,
+      createdAt: t.createdAt.toISOString(),
+    };
+  }
+
   // 6. TOGGLE TENANT STATUS (ACTIVE / SUSPENDED)
   @Put("tenants/:id/status")
   async toggleTenantStatus(
@@ -590,33 +657,20 @@ export class SuperAdminController {
     @Req() req: Request,
   ) {
     try {
-      const status = assertInList(
-        body.status,
-        TENANT_STATUSES,
-        "Trạng thái salon",
-      );
+      const status = assertInList(body.status, TENANT_STATUSES, "Trạng thái salon");
+      await this.requireTenant(id);
       const updated = await prisma.tenant.update({
         where: { id },
-        data: {
-          status,
-          updatedAt: new Date(),
-        },
-        include: {
-          plan: true,
-          _count: {
-            select: { branches: true },
-          },
-        },
+        data: { status, updatedAt: new Date() },
+        include: this.tenantInclude,
       });
 
       invalidateTenantStatus(id);
-
-      // Emit WebSocket event
-      this.notificationGateway.broadcast("tenant.status-updated", {
-        id: updated.id,
-        name: updated.name,
-        status: updated.status,
-      }, updated.id);
+      this.notificationGateway.broadcast(
+        "tenant.status-updated",
+        { id: updated.id, name: updated.name, status: updated.status },
+        updated.id,
+      );
 
       const suspended = updated.status === "SUSPENDED";
       await this.audit(
@@ -634,93 +688,69 @@ export class SuperAdminController {
           : "Tài khoản salon đã được kích hoạt trở lại.",
       });
 
-      return {
-        id: updated.id,
-        name: updated.name,
-        owner: updated.ownerName || "Chưa thiết lập",
-        phone: updated.phone || "",
-        email: updated.email || "",
-        address: updated.address || "",
-        status: updated.status,
-        plan: updated.plan ? updated.plan.code : "FREE",
-        branchesCount: updated._count.branches,
-        createdAt: updated.createdAt.toISOString(),
-      };
+      return this.toTenantDto(updated);
     } catch (error) {
       if (error instanceof HttpException) throw error;
       throw new HttpException(
-        `Failed to toggle tenant status: ${(error as any).message}`,
+        `Không đổi được trạng thái salon: ${(error as any).message}`,
         HttpStatus.INTERNAL_SERVER_ERROR,
       );
     }
   }
 
-  // 7. CHANGE TENANT PLAN
+  // 7. ĐỔI GÓI THỦ CÔNG — đặt lại trạng thái & hạn gói theo quy tắc chung (saas-plan.ts)
   @Put("tenants/:id/plan")
   async changeTenantPlan(
     @Param("id") id: string,
-    @Body() body: { planCode: string },
+    @Body() body: { planCode?: string },
     @Req() req: Request,
   ) {
     try {
-      // Find the plan by code
-      const plan = await prisma.saasPlan.findFirst({
-        where: { code: body.planCode.toUpperCase(), deletedAt: null },
-      });
-
-      if (!plan) {
-        throw new HttpException("Plan not found", HttpStatus.NOT_FOUND);
+      const planCode = (body.planCode || "").trim().toUpperCase();
+      if (!planCode) {
+        throw new HttpException("Vui lòng chọn gói", HttpStatus.BAD_REQUEST);
+      }
+      const plan =
+        planCode === "FREE"
+          ? null
+          : await prisma.saasPlan.findFirst({ where: { code: planCode, deletedAt: null } });
+      if (planCode !== "FREE" && !plan) {
+        throw new HttpException("Không tìm thấy gói dịch vụ", HttpStatus.NOT_FOUND);
       }
 
+      const current = await this.requireTenant(id);
+      const period = computePlanPeriod(plan, current);
       const updated = await prisma.tenant.update({
         where: { id },
-        data: {
-          planId: plan.id,
-          updatedAt: new Date(),
-        },
-        include: {
-          plan: true,
-          _count: {
-            select: { branches: true },
-          },
-        },
+        data: { ...period, updatedAt: new Date() },
+        include: this.tenantInclude,
       });
+      invalidateTenantStatus(id);
 
-      // Emit WebSocket event
-      this.notificationGateway.broadcast("tenant.plan-changed", {
-        id: updated.id,
-        name: updated.name,
-        planCode: updated.plan ? updated.plan.code : "FREE",
-      }, updated.id);
+      this.notificationGateway.broadcast(
+        "tenant.plan-changed",
+        { id: updated.id, name: updated.name, planCode: updated.plan ? updated.plan.code : "FREE" },
+        updated.id,
+      );
 
+      const planName = plan ? plan.name : "Dùng thử (Free)";
       await this.audit(
         req,
-        `Đổi gói của salon "${updated.name}" sang ${plan.name}`,
-        { tenantId: id, planCode: plan.code },
+        `Đổi gói của salon "${updated.name}" sang ${planName}`,
+        { tenantId: id, planCode, planExpiresAt: period.planExpiresAt.toISOString() },
         id,
       );
       await createNotification(this.notificationGateway, {
         tenantId: id,
         type: "tenant.plan-changed",
-        message: `Gói dịch vụ của salon đã được chuyển sang ${plan.name}.`,
+        message: `Gói dịch vụ của salon đã được chuyển sang ${planName}.`,
       });
 
-      return {
-        id: updated.id,
-        name: updated.name,
-        owner: updated.ownerName || "Chưa thiết lập",
-        phone: updated.phone || "",
-        email: updated.email || "",
-        address: updated.address || "",
-        status: updated.status,
-        plan: updated.plan ? updated.plan.code : "FREE",
-        branchesCount: updated._count.branches,
-        createdAt: updated.createdAt.toISOString(),
-      };
+      return this.toTenantDto(updated);
     } catch (error) {
       if (error instanceof HttpException) throw error;
       throw new HttpException(
-        `Failed to change tenant plan: ${(error as any).message}`,
+        `Không đổi được gói: ${(error as any).message}`,
         HttpStatus.INTERNAL_SERVER_ERROR,
       );
     }
@@ -732,24 +762,16 @@ export class SuperAdminController {
     try {
       const invoicesList = await prisma.saasInvoice.findMany({
         where: { deletedAt: null },
-        include: {
-          tenant: true,
-          plan: true,
-        },
+        include: { tenant: true, plan: true },
         orderBy: { createdAt: "desc" },
       });
 
-      return invoicesList.map((inv: any) => ({
+      return invoicesList.map((inv) => ({
         id: inv.invoiceNumber,
-        dbId: inv.id, // Keep the primary key UUID for backend calls
+        dbId: inv.id,
+        tenantId: inv.tenantId,
         salonName: inv.tenant.name,
-        planName: inv.plan
-          ? inv.plan.name
-              .replace("Gói ", "")
-              .replace(" (Free Trial)", "")
-              .replace(" (Basic)", "")
-              .replace(" (Premium)", "")
-          : "Free",
+        planName: inv.plan ? inv.plan.name.replace(/^Gói\s+/i, "") : "Free",
         amount: Number(inv.amount),
         date: inv.createdAt.toISOString(),
         status: inv.paymentStatus,
@@ -757,66 +779,98 @@ export class SuperAdminController {
       }));
     } catch (error) {
       throw new HttpException(
-        `Failed to fetch invoices: ${(error as any).message}`,
+        `Không tải được danh sách hóa đơn: ${(error as any).message}`,
         HttpStatus.INTERNAL_SERVER_ERROR,
       );
     }
   }
 
-  // 9. APPROVE SAAS INVOICE PAYMENT
+  private toInvoiceDto(inv: {
+    invoiceNumber: string;
+    id: string;
+    tenantId: string;
+    tenant: { name: string };
+    plan: { name: string } | null;
+    amount: unknown;
+    createdAt: Date;
+    paymentStatus: string;
+    paymentMethod: string | null;
+  }) {
+    return {
+      id: inv.invoiceNumber,
+      dbId: inv.id,
+      tenantId: inv.tenantId,
+      salonName: inv.tenant.name,
+      planName: inv.plan ? inv.plan.name : "Free",
+      amount: Number(inv.amount),
+      date: inv.createdAt.toISOString(),
+      status: inv.paymentStatus,
+      paymentMethod: inv.paymentMethod ?? null,
+    };
+  }
+
+  /** Hóa đơn theo số (INV-SAAS-...), phải đang chờ duyệt */
+  private async requirePendingInvoice(invoiceNumber: string) {
+    const inv = await prisma.saasInvoice.findFirst({
+      where: { invoiceNumber, deletedAt: null },
+    });
+    if (!inv) {
+      throw new HttpException("Không tìm thấy hóa đơn", HttpStatus.NOT_FOUND);
+    }
+    if (inv.paymentStatus !== "PENDING") {
+      throw new HttpException(
+        `Hóa đơn đã ở trạng thái ${inv.paymentStatus}, không thể xử lý lại`,
+        HttpStatus.CONFLICT,
+      );
+    }
+    return inv;
+  }
+
+  // 9. DUYỆT THANH TOÁN HÓA ĐƠN GÓI
   @Put("invoices/:id/approve")
   async approveInvoice(@Param("id") id: string, @Req() req: Request) {
     try {
-      // ID here can be the invoiceNumber (e.g., INV-2026-001)
-      const inv = await prisma.saasInvoice.findFirst({
-        where: { invoiceNumber: id, deletedAt: null },
-      });
+      const inv = await this.requirePendingInvoice(id);
+      const tenant = await prisma.tenant.findUnique({ where: { id: inv.tenantId } });
+      const plan = inv.planId
+        ? await prisma.saasPlan.findUnique({ where: { id: inv.planId } })
+        : null;
 
-      if (!inv) {
-        throw new HttpException("Invoice not found", HttpStatus.NOT_FOUND);
+      // Đổi trạng thái có điều kiện để hai lần bấm đồng thời không cùng gia hạn
+      const claimed = await prisma.saasInvoice.updateMany({
+        where: { id: inv.id, paymentStatus: "PENDING" },
+        data: { paymentStatus: "PAID", updatedAt: new Date() },
+      });
+      if (claimed.count === 0) {
+        throw new HttpException("Hóa đơn vừa được xử lý ở nơi khác", HttpStatus.CONFLICT);
       }
 
-      const updated = await prisma.saasInvoice.update({
-        where: { id: inv.id },
-        data: {
-          paymentStatus: "PAID",
-          updatedAt: new Date(),
-        },
-        include: {
-          tenant: true,
-          plan: true,
-        },
-      });
-
-      // Automatically activate or renew the tenant's SaaS plan upon invoice approval
-      // Salon đang bị tạm ngưng thì mở lại luôn khi thanh toán gói được duyệt
-      const reactivated =
-        !!updated.planId && updated.tenant.status === "SUSPENDED";
-      if (updated.planId && updated.tenantId) {
-        const planStartedAt = new Date();
-        const planExpiresAt = new Date();
-        planExpiresAt.setMonth(planExpiresAt.getMonth() + 1); // 30 days plan duration
-
+      // Gia hạn gói: cùng gói còn hạn thì cộng dồn; salon đang tạm ngưng thì mở lại
+      const reactivated = !!plan && tenant?.status === "SUSPENDED";
+      if (plan && tenant) {
+        const period = computePlanPeriod(plan, tenant);
         await prisma.tenant.update({
-          where: { id: updated.tenantId },
+          where: { id: tenant.id },
           data: {
-            planId: updated.planId,
-            planStatus: "ACTIVE",
-            planStartedAt,
-            planExpiresAt,
+            ...period,
             ...(reactivated ? { status: "ACTIVE" } : {}),
             updatedAt: new Date(),
           },
         });
+        invalidateTenantStatus(tenant.id);
       }
 
+      const updated = await prisma.saasInvoice.findUniqueOrThrow({
+        where: { id: inv.id },
+        include: { tenant: true, plan: true },
+      });
+
       if (reactivated) {
-        invalidateTenantStatus(updated.tenantId);
-        this.notificationGateway.broadcast("tenant.status-updated", {
-          id: updated.tenantId,
-          name: updated.tenant.name,
-          status: "ACTIVE",
-        }, updated.tenantId);
+        this.notificationGateway.broadcast(
+          "tenant.status-updated",
+          { id: updated.tenantId, name: updated.tenant.name, status: "ACTIVE" },
+          updated.tenantId,
+        );
         await this.audit(
           req,
           `Kích hoạt lại salon "${updated.tenant.name}" sau khi duyệt hóa đơn ${updated.invoiceNumber}`,
@@ -825,18 +879,8 @@ export class SuperAdminController {
         );
       }
 
-      // Emit WebSocket event
-      this.notificationGateway.broadcast("invoice.approved", {
-        id: updated.invoiceNumber,
-        dbId: updated.id,
-        salonName: updated.tenant.name,
-        tenantId: updated.tenantId,
-        planName: updated.plan ? updated.plan.name : "Free",
-        amount: Number(updated.amount),
-        date: updated.createdAt.toISOString(),
-        status: updated.paymentStatus,
-        paymentMethod: updated.paymentMethod ?? null,
-      }, updated.tenantId);
+      const dto = this.toInvoiceDto(updated);
+      this.notificationGateway.broadcast("invoice.approved", dto, updated.tenantId);
 
       const planName = updated.plan ? updated.plan.name : "Free";
       await this.audit(
@@ -846,6 +890,7 @@ export class SuperAdminController {
           invoiceId: updated.invoiceNumber,
           salonName: updated.tenant.name,
           amount: Number(updated.amount),
+          planExpiresAt: updated.tenant.planExpiresAt?.toISOString() ?? null,
         },
         updated.tenantId,
       );
@@ -861,80 +906,128 @@ export class SuperAdminController {
         message: `Thanh toán gia hạn thành công từ '${updated.tenant.name}' (${planName}).`,
       });
 
-      return {
-        id: updated.invoiceNumber,
-        dbId: updated.id,
-        salonName: updated.tenant.name,
-        planName: updated.plan ? updated.plan.name : "Free",
-        amount: Number(updated.amount),
-        date: updated.createdAt.toISOString(),
-        status: updated.paymentStatus,
-        paymentMethod: updated.paymentMethod ?? null,
-      };
+      return dto;
     } catch (error) {
       if (error instanceof HttpException) throw error;
       throw new HttpException(
-        `Failed to approve invoice: ${(error as any).message}`,
+        `Không duyệt được hóa đơn: ${(error as any).message}`,
         HttpStatus.INTERNAL_SERVER_ERROR,
       );
     }
   }
 
-  // 10. UPDATE TENANT DETAILS
+  // 9b. TỪ CHỐI / HỦY HÓA ĐƠN ĐANG CHỜ DUYỆT
+  @Put("invoices/:id/cancel")
+  async cancelInvoice(
+    @Param("id") id: string,
+    @Body() body: { reason?: string },
+    @Req() req: Request,
+  ) {
+    try {
+      const inv = await this.requirePendingInvoice(id);
+      const reason = body.reason?.trim().slice(0, 300) || "";
+      const claimed = await prisma.saasInvoice.updateMany({
+        where: { id: inv.id, paymentStatus: "PENDING" },
+        data: { paymentStatus: "CANCELLED", updatedAt: new Date() },
+      });
+      if (claimed.count === 0) {
+        throw new HttpException("Hóa đơn vừa được xử lý ở nơi khác", HttpStatus.CONFLICT);
+      }
+      const updated = await prisma.saasInvoice.findUniqueOrThrow({
+        where: { id: inv.id },
+        include: { tenant: true, plan: true },
+      });
+
+      const dto = this.toInvoiceDto(updated);
+      this.notificationGateway.broadcast("invoice.cancelled", dto, updated.tenantId);
+      await this.audit(
+        req,
+        `Từ chối hóa đơn ${updated.invoiceNumber} của salon "${updated.tenant.name}"`,
+        { invoiceId: updated.invoiceNumber, reason },
+        updated.tenantId,
+        "WARN",
+      );
+      await createNotification(this.notificationGateway, {
+        tenantId: updated.tenantId,
+        type: "invoice.cancelled",
+        message: `Yêu cầu thanh toán hóa đơn ${updated.invoiceNumber} đã bị từ chối${reason ? `: ${reason}` : ""}. Vui lòng liên hệ bộ phận hỗ trợ nếu cần.`,
+      });
+      return dto;
+    } catch (error) {
+      if (error instanceof HttpException) throw error;
+      throw new HttpException(
+        `Không từ chối được hóa đơn: ${(error as any).message}`,
+        HttpStatus.INTERNAL_SERVER_ERROR,
+      );
+    }
+  }
+
+  // 10. SỬA THÔNG TIN SALON — SĐT là ô "Cửa hàng" khi đăng nhập nên phải hợp lệ và không trùng
   @Put("tenants/:id")
   async updateTenant(
     @Param("id") id: string,
     @Body()
     body: {
-      name: string;
-      owner: string;
-      phone: string;
-      email: string;
-      address: string;
+      name?: string;
+      owner?: string;
+      phone?: string;
+      email?: string;
+      address?: string;
     },
     @Req() req: Request,
   ) {
     try {
+      const name = body.name?.trim();
+      const owner = body.owner?.trim();
+      const phone = normalizePhone(body.phone?.trim() || "");
+      if (!name || !owner || !phone) {
+        throw new HttpException(
+          "Tên salon, tên chủ sở hữu và số điện thoại là bắt buộc",
+          HttpStatus.BAD_REQUEST,
+        );
+      }
+      if (!/^0\d{8,10}$/.test(phone)) {
+        throw new HttpException("Số điện thoại không hợp lệ", HttpStatus.BAD_REQUEST);
+      }
+      const current = await this.requireTenant(id);
+      const duplicate = await prisma.tenant.findFirst({
+        where: { phone, deletedAt: null, id: { not: id } },
+        select: { name: true },
+      });
+      if (duplicate) {
+        throw new HttpException(
+          `Số điện thoại này đã được dùng cho salon "${duplicate.name}"`,
+          HttpStatus.CONFLICT,
+        );
+      }
+
       const updated = await prisma.tenant.update({
         where: { id },
         data: {
-          name: body.name,
-          ownerName: body.owner,
-          phone: body.phone,
-          email: body.email,
-          address: body.address,
+          name,
+          ownerName: owner,
+          phone,
+          email: body.email?.trim() || null,
+          address: body.address?.trim() || null,
           updatedAt: new Date(),
         },
-        include: {
-          plan: true,
-          _count: {
-            select: { branches: true },
-          },
-        },
+        include: this.tenantInclude,
       });
 
+      const phoneChanged = normalizePhone(current.phone || "") !== phone;
       await this.audit(
         req,
-        `Cập nhật thông tin salon "${updated.name}"`,
-        { tenantId: id, ...body },
+        `Cập nhật thông tin salon "${updated.name}"${phoneChanged ? ` (đổi SĐT ${current.phone || "—"} → ${phone})` : ""}`,
+        { tenantId: id, name, owner, phone, email: updated.email, address: updated.address },
         id,
+        phoneChanged ? "WARN" : "SUCCESS",
       );
 
-      return {
-        id: updated.id,
-        name: updated.name,
-        owner: updated.ownerName || "Chưa thiết lập",
-        phone: updated.phone || "",
-        email: updated.email || "",
-        address: updated.address || "",
-        status: updated.status,
-        plan: updated.plan ? updated.plan.code : "FREE",
-        branchesCount: updated._count.branches,
-        createdAt: updated.createdAt.toISOString(),
-      };
+      return { ...this.toTenantDto(updated), phoneChanged };
     } catch (error) {
+      if (error instanceof HttpException) throw error;
       throw new HttpException(
-        `Failed to update tenant: ${(error as any).message}`,
+        `Không cập nhật được salon: ${(error as any).message}`,
         HttpStatus.INTERNAL_SERVER_ERROR,
       );
     }
@@ -944,25 +1037,26 @@ export class SuperAdminController {
   @Delete("tenants/:id")
   async deleteTenant(@Param("id") id: string, @Req() req: Request) {
     try {
+      await this.requireTenant(id);
       const deleted = await prisma.tenant.update({
         where: { id },
-        data: {
-          deletedAt: new Date(),
-          updatedAt: new Date(),
-        },
+        data: { deletedAt: new Date(), updatedAt: new Date() },
       });
       invalidateTenantStatus(id);
-      await this.audit(
-        req,
-        `Xóa salon "${deleted.name}"`,
-        { tenantId: id },
-        id,
-        "WARN",
-      );
+      this.notificationGateway.broadcast("tenant.deleted", { id, name: deleted.name }, id);
+      await this.audit(req, `Xóa salon "${deleted.name}"`, { tenantId: id }, id, "WARN");
+      await createNotification(this.notificationGateway, {
+        type: "tenant.deleted",
+        message: `Salon '${deleted.name}' đã bị xóa khỏi hệ thống.`,
+      });
       return { id };
     } catch (error) {
+      if (error instanceof HttpException) throw error;
+      if (isNotFound(error)) {
+        throw new HttpException("Không tìm thấy salon", HttpStatus.NOT_FOUND);
+      }
       throw new HttpException(
-        `Failed to delete tenant: ${(error as any).message}`,
+        `Không xóa được salon: ${(error as any).message}`,
         HttpStatus.INTERNAL_SERVER_ERROR,
       );
     }

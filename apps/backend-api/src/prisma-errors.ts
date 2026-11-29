@@ -20,6 +20,13 @@ export function isUniqueViolation(error: unknown, column?: string): boolean {
     : typeof target === "string" && target.includes(column);
 }
 
+/** Bản ghi cần cập nhật / xóa không tồn tại (Prisma P2025) */
+export function isNotFound(error: unknown): boolean {
+  return (
+    error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2025"
+  );
+}
+
 /**
  * Lỗi vi phạm ràng buộc CHECK ở tầng Postgres (Prisma P2004 hoặc mã Postgres 23514).
  */

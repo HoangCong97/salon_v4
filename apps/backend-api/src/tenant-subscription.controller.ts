@@ -15,6 +15,7 @@ import { NotificationGateway } from "./notification.gateway";
 import { createNotification, writeAuditLog } from "./system-log";
 import { deleteOldFile } from "./file-utils";
 import { AllowWhenTenantSuspended } from "./security/auth";
+import { createSaasInvoiceWithNumber } from "./saas-plan";
 
 const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
 
@@ -167,24 +168,17 @@ export class TenantSubscriptionController {
         throw new HttpException("Plan not found", HttpStatus.NOT_FOUND);
       }
 
-      // Generate invoice number
-      const count = await prisma.saasInvoice.count();
-      const year = new Date().getFullYear();
-      const invoiceNumber = `INV-SAAS-${year}-${String(count + 1).padStart(4, "0")}`;
-
-      const invoice = await prisma.saasInvoice.create({
-        data: {
+      // Số hóa đơn không trùng kể cả khi có bản ghi bị xóa / tạo đồng thời
+      const invoice = await createSaasInvoiceWithNumber(
+        {
           tenantId,
           planId: plan.id,
           amount: plan.price,
           paymentMethod: "BANK_TRANSFER",
           paymentStatus: "PENDING",
-          invoiceNumber,
         },
-        include: {
-          plan: true,
-        },
-      });
+        { plan: true },
+      );
 
       // Emit WebSocket event to internal admin dashboard
       this.notificationGateway.broadcast("tenant.buy-plan", {
