@@ -47,7 +47,9 @@ pnpm --filter backend-api exec nest build      # backend chạy từ dist/
   ```
 - Dự án hiện dùng **`prisma db push`**, chưa có thư mục migrations (kế hoạch chuyển sang `prisma migrate`: `docs/db-refactor-plan.md`). Trước khi push, xem trước SQL:
   `npx prisma migrate diff --from-url "$DATABASE_URL" --to-schema-datamodel prisma/schema.prisma --script`
-  Chỉ push khi diff là thêm bảng/cột; có DROP/đổi kiểu thì hỏi người dùng. (Diff luôn có một dòng vô hại về `services.additional_prices` — bỏ qua.)
+  Chỉ push khi diff là thêm bảng/cột; có DROP/đổi kiểu thì hỏi người dùng. DB local hiện khớp hoàn toàn schema (diff rỗng) — có dòng lạ là có thay đổi thật.
+- Default của cột mảng `Decimal[]`: viết bằng `dbgenerated("<dạng Postgres lưu>")`, không dùng `@default([])` — Postgres tự viết lại biểu thức nên Prisma sẽ báo lệch mãi (xem `services.additionalPrices`).
+- Backup local trước khi đổi cấu trúc: `pg_dump` (PostgreSQL 18, `C:/Program Files/PostgreSQL/18/bin`) ra `D:/WorkSpace/web-project/db-backups/` (ngoài repo).
 - Seed:
   - `prisma/seed.ts` (dev) **xóa và tạo lại** dữ liệu mẫu — không chạy trên DB đang có dữ liệu thật.
   - `prisma/seed-system-data.ts` chạy lại an toàn (chỉ thêm khi thiếu): cấu hình hệ thống, Super Admin, thông báo mẫu, băm mật khẩu chữ thường còn sót. Chạy riêng: `npx tsx prisma/seed-system-data.ts`.

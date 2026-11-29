@@ -52,9 +52,16 @@ Số dòng các bảng lớn nhất (DB local): `invoice_items` 3.155 · `invoic
    cd packages/database
    npx prisma migrate diff --from-url "$DATABASE_URL" --to-schema-datamodel prisma/schema.prisma --script
    ```
-   Kỳ vọng: chỉ còn dòng vô hại về default của `services.additional_prices`. Có gì khác → `db push` lần cuối cho khớp rồi mới sang GĐ 1.
+   Kỳ vọng: diff **rỗng**. Có gì khác → `db push` lần cuối cho khớp rồi mới sang GĐ 1.
 
 **Hoàn tác:** không cần.
+
+### ✅ Kết quả thực hiện (29/11/2026)
+
+- **Backup:** `D:/WorkSpace/web-project/db-backups/salon_v4_local_20261129_1830.dump` (654 KB, định dạng custom `-Fc`, pg_dump 18.4 = phiên bản server). Đã **thử khôi phục** vào DB tạm: đủ 40/40 bảng, số dòng các bảng chính khớp 100% (invoices 2.043, invoice_items 3.155, bookings 1.173, customers 152, users 12…), sau đó xóa DB tạm.
+- **Lệch schema đã xử lý:** dòng lệch "vô hại" `services.additional_prices` thực chất là **lệch vĩnh viễn**: Postgres tự viết lại default `ARRAY[]::DECIMAL(15,0)[]` thành `(ARRAY[]::numeric[])::numeric(15,0)[]`, nên Prisma luôn thấy khác (đã thử áp lại — không hết). Nếu để nguyên, mỗi lần `prisma migrate dev` ở GĐ 1 sẽ sinh một migration thừa. Đã sửa schema thành `@default(dbgenerated("(ARRAY[]::numeric[])::numeric(15,0)[]"))` — **không đổi DB**, chỉ đổi cách khai báo.
+- **Kiểm chứng:** `migrate diff` DB local ↔ schema **rỗng**; backend typecheck đạt; tạo dịch vụ không truyền `additionalPrices` vẫn nhận mặc định `[]` (thử trong transaction rồi hoàn tác).
+- **Sẵn sàng sang GĐ 1.**
 
 ---
 

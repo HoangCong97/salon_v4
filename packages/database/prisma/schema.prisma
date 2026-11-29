@@ -371,7 +371,8 @@ model Service {
   categoryId      String?   @map("category_id") @db.Uuid
   price           Decimal   @default(0) @db.Decimal(15, 0)
   discountAmount  Decimal?  @default(0) @map("discount_amount") @db.Decimal(15, 0)
-  additionalPrices Decimal[] @default([]) @map("additional_prices") @db.Decimal(15, 0)
+  // Viết đúng dạng Postgres lưu để Prisma không báo lệch mãi (lỗi Prisma với mặc định mảng Decimal)
+  additionalPrices Decimal[] @default(dbgenerated("(ARRAY[]::numeric[])::numeric(15,0)[]")) @map("additional_prices") @db.Decimal(15, 0)
   duration        Int?      // In minutes
   imageUrl        String?   @map("image_url")
   isActive        Boolean   @default(true) @map("is_active")
