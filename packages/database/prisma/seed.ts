@@ -1,4 +1,5 @@
 import { PrismaClient } from "@prisma/client";
+import { seedSystemData } from "./seed-system-data";
 
 const prisma = new PrismaClient();
 
@@ -1453,6 +1454,7 @@ async function main() {
     );
     // Pass empty arrays/objects because they will be deleted & re-seeded inside seedMockData
     await seedMockData({ id: "" }, { id: "" }, { id: "" }, []);
+    await seedSystemData(prisma);
   } else {
     console.log(
       "🔹 Environment: PRODUCTION/STAGING. Seeding system configurations ONLY...",

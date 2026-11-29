@@ -8,6 +8,8 @@ import {
   Settings,
   Database,
 } from "lucide-react";
+import { formatTimeAgo } from "@salon/shared-utils";
+import { useAdminNotifications } from "../hooks/useAdminNotifications";
 
 interface TopbarProps {
   activePage: string;
@@ -22,6 +24,7 @@ const Topbar: React.FC<TopbarProps> = ({
 }) => {
   const [showNotifications, setShowNotifications] = useState(false);
   const [showProfileMenu, setShowProfileMenu] = useState(false);
+  const notifications = useAdminNotifications();
 
   // Determine page title and breadcrumbs
   const getPageTitleInfo = () => {
@@ -54,27 +57,6 @@ const Topbar: React.FC<TopbarProps> = ({
   };
 
   const pageInfo = getPageTitleInfo();
-
-  const mockNotifications = [
-    {
-      id: 1,
-      text: "Salon 'HairStar' đăng ký dùng thử mới.",
-      time: "5 phút trước",
-      unread: true,
-    },
-    {
-      id: 2,
-      text: "Yêu cầu nâng cấp gói Pro của Salon 'VinaHair' cần duyệt.",
-      time: "1 giờ trước",
-      unread: true,
-    },
-    {
-      id: 3,
-      text: "Thanh toán gia hạn thành công từ 'BeautySalon'.",
-      time: "5 giờ trước",
-      unread: false,
-    },
-  ];
 
   return (
     <header
@@ -191,6 +173,7 @@ const Topbar: React.FC<TopbarProps> = ({
         <div style={{ position: "relative" }}>
           <button
             onClick={() => {
+              if (!showNotifications) notifications.refresh();
               setShowNotifications(!showNotifications);
               setShowProfileMenu(false);
             }}
@@ -205,17 +188,19 @@ const Topbar: React.FC<TopbarProps> = ({
             }}
           >
             <Bell size={20} />
-            <div
-              style={{
-                position: "absolute",
-                top: "4px",
-                right: "4px",
-                width: "8px",
-                height: "8px",
-                borderRadius: "var(--radius-full)",
-                backgroundColor: "var(--color-danger)",
-              }}
-            />
+            {notifications.unreadCount > 0 && (
+              <div
+                style={{
+                  position: "absolute",
+                  top: "4px",
+                  right: "4px",
+                  width: "8px",
+                  height: "8px",
+                  borderRadius: "var(--radius-full)",
+                  backgroundColor: "var(--color-danger)",
+                }}
+              />
+            )}
           </button>
 
           {showNotifications && (
@@ -245,15 +230,31 @@ const Topbar: React.FC<TopbarProps> = ({
                 }}
               >
                 Thông Báo
+                {notifications.unreadCount > 0 &&
+                  ` (${notifications.unreadCount} chưa đọc)`}
               </div>
               <div style={{ maxHeight: "240px", overflowY: "auto" }}>
-                {mockNotifications.map((notif) => (
+                {notifications.items.length === 0 && (
+                  <p
+                    style={{
+                      padding: "24px 16px",
+                      margin: 0,
+                      textAlign: "center",
+                      fontSize: "13px",
+                      color: "var(--text-muted)",
+                    }}
+                  >
+                    Chưa có thông báo nào.
+                  </p>
+                )}
+                {notifications.items.map((notif) => (
                   <div
                     key={notif.id}
+                    onClick={() => !notif.isRead && notifications.markRead(notif.id)}
                     style={{
                       padding: "12px 16px",
                       borderBottom: "1px solid var(--border-color)",
-                      backgroundColor: notif.unread
+                      backgroundColor: !notif.isRead
                         ? "var(--color-primary-light)"
                         : "transparent",
                       cursor: "pointer",
@@ -268,17 +269,19 @@ const Topbar: React.FC<TopbarProps> = ({
                         lineHeight: 1.4,
                       }}
                     >
-                      {notif.text}
+                      {notif.message}
                     </p>
                     <span
                       style={{ fontSize: "11px", color: "var(--text-muted)" }}
                     >
-                      {notif.time}
+                      {formatTimeAgo(notif.createdAt)}
                     </span>
                   </div>
                 ))}
               </div>
               <button
+                onClick={() => notifications.markAllRead()}
+                disabled={notifications.unreadCount === 0}
                 style={{
                   padding: "10px",
                   textAlign: "center",
@@ -291,7 +294,7 @@ const Topbar: React.FC<TopbarProps> = ({
                   width: "100%",
                 }}
               >
-                Xem tất cả thông báo
+                Đánh dấu tất cả đã đọc
               </button>
             </div>
           )}

@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import {
   X,
   Loader2,
@@ -13,6 +14,15 @@ import {
 import { Tooltip } from "../../../../components/desktop/ui/Tooltip";
 import { SaasPlan, SubscriptionData, CheckoutInvoice } from "../types";
 import { formatNumber, formatVND } from "../utils";
+import { api } from "../../../../utils/apiClient";
+import { queryKeys } from "../../../../utils/queryKeys";
+
+interface SaasBankInfo {
+  bankId: string;
+  bankName: string;
+  accountNumber: string;
+  accountName: string;
+}
 
 const getPlanUiConfig = (code: string) => {
   const norm = code.toUpperCase();
@@ -68,6 +78,10 @@ export function PricingModal({
   onCheckoutSuccess,
 }: PricingModalProps) {
   const [copiedField, setCopiedField] = useState<string | null>(null);
+  const { data: bankInfo } = useQuery({
+    queryKey: queryKeys.saasBankInfo(),
+    queryFn: () => api.get<SaasBankInfo | null>("/saas/bank-info"),
+  });
 
   if (!isOpen) return null;
 
@@ -289,7 +303,7 @@ export function PricingModal({
                       Ngân hàng nhận:
                     </span>
                     <div className="font-bold text-slate-900 mt-0.5">
-                      Ngân hàng Công thương Việt Nam (VietinBank)
+                      {bankInfo?.bankName || "Chưa cấu hình"}
                     </div>
                   </div>
 
@@ -298,12 +312,12 @@ export function PricingModal({
                       Số tài khoản:
                     </span>
                     <div className="flex items-center gap-2 font-mono font-black text-sm text-blue-900 bg-white p-2 rounded-lg border border-slate-300 mt-0.5">
-                      <span>1023456789</span>
+                      <span>{bankInfo?.accountNumber || "—"}</span>
                       <Tooltip content="Sao chép số tài khoản">
                         <button
                           type="button"
                           onClick={() =>
-                            copyToClipboard("1023456789", "account")
+                            copyToClipboard(bankInfo?.accountNumber || "", "account")
                           }
                           className="ml-auto w-6 h-6 rounded flex items-center justify-center text-slate-500 hover:text-slate-900 hover:bg-slate-100 transition-colors cursor-pointer"
                         >
@@ -322,7 +336,7 @@ export function PricingModal({
                       Chủ tài khoản:
                     </span>
                     <div className="font-bold text-slate-900 mt-0.5">
-                      CONG TY CO PHAN TECH SALON
+                      {bankInfo?.accountName || "—"}
                     </div>
                   </div>
 
@@ -369,11 +383,17 @@ export function PricingModal({
                 <div className="text-xs font-extrabold text-slate-900 mb-3">
                   Quét mã QR để thanh toán nhanh
                 </div>
-                <img
-                  src={`https://img.vietqr.io/image/vietinbank-1023456789-compact2.png?amount=${checkoutInvoice.amount}&addInfo=${checkoutInvoice.invoiceNumber}&accountName=CONG%20TY%20CO%20PHAN%20TECH%20SALON`}
-                  alt="VietQR Chuyển khoản"
-                  className="max-w-[210px] w-full rounded-xl border border-slate-300 shadow-xs"
-                />
+                {bankInfo ? (
+                  <img
+                    src={`https://img.vietqr.io/image/${bankInfo.bankId}-${bankInfo.accountNumber}-compact2.png?amount=${checkoutInvoice.amount}&addInfo=${checkoutInvoice.invoiceNumber}&accountName=${encodeURIComponent(bankInfo.accountName)}`}
+                    alt="VietQR Chuyển khoản"
+                    className="max-w-[210px] w-full rounded-xl border border-slate-300 shadow-xs"
+                  />
+                ) : (
+                  <div className="text-xs text-slate-500">
+                    Hệ thống chưa cấu hình tài khoản nhận tiền.
+                  </div>
+                )}
                 <div className="text-[11px] text-slate-500 mt-3 font-medium">
                   Hỗ trợ tất cả ứng dụng ngân hàng và ví điện tử
                 </div>

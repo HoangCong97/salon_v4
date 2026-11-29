@@ -1,4 +1,5 @@
 import React from "react";
+import { useQuery } from "@tanstack/react-query";
 import {
   Users,
   Trash2,
@@ -19,6 +20,10 @@ import {
 } from "../../../components/desktop/TableComponents";
 
 import { formatCurrencyVND } from "@salon/shared-utils";
+import { useAuthStore } from "../../../store/useAuthStore";
+import { api } from "../../../utils/apiClient";
+import { queryKeys } from "../../../utils/queryKeys";
+import type { Branch } from "../Branches/types";
 
 import { getEmployeeColor } from "./POSLeftPanel";
 import { POSCreateCustomerModal } from "./POSReceiptModal";
@@ -173,12 +178,19 @@ export const POSRightPanel: React.FC<POSRightPanelProps> = ({
   const activeInvoice = invoices.find((inv) => inv.id === activeInvoiceId);
   const isEditing = activeInvoice?.isEditing;
 
-  // VietQR configuration
-  const bankId = import.meta.env.VITE_BANK_ID || "MB";
-  const bankAccount = import.meta.env.VITE_BANK_ACCOUNT || "0973666999";
-  const bankAccountName =
-    import.meta.env.VITE_BANK_ACCOUNT_NAME || "HOANG CONG";
-  const qrUrl = `https://img.vietqr.io/image/${bankId}-${bankAccount}-compact2.png?amount=${finalAmount}&addInfo=Thanh%20toan%20POS%20${activeInvoiceId.substring(0, 8)}&accountName=${encodeURIComponent(bankAccountName)}`;
+  // VietQR: tài khoản nhận tiền khai báo trong cấu hình chi nhánh đang chọn
+  const currentTenantId = useAuthStore((s) => s.currentTenantId);
+  const currentBranchId = useAuthStore((s) => s.currentBranchId);
+  const { data: branches = [] } = useQuery<Branch[]>({
+    queryKey: queryKeys.branches.list(currentTenantId!),
+    queryFn: () => api.get(`/tenants/${currentTenantId}/branches`),
+    enabled: !!currentTenantId,
+  });
+  const currentBranch = branches.find((b) => b.id === currentBranchId);
+  const qrUrl =
+    currentBranch?.bankId && currentBranch.bankAccount
+      ? `https://img.vietqr.io/image/${currentBranch.bankId}-${currentBranch.bankAccount}-compact2.png?amount=${finalAmount}&addInfo=Thanh%20toan%20POS%20${activeInvoiceId.substring(0, 8)}&accountName=${encodeURIComponent(currentBranch.bankAccountName || "")}`
+      : null;
 
   const [customerQuery, setCustomerQuery] = React.useState("");
   const [showSuggestions, setShowSuggestions] = React.useState(false);
@@ -851,16 +863,31 @@ export const POSRightPanel: React.FC<POSRightPanelProps> = ({
             <h4 className={styles.qrHeader}>MÃ QR THANH TOÁN</h4>
 
             <div className={styles.qrCodeBorder}>
-              <img
-                src={qrUrl}
-                alt="VietQR Payment Code"
-                style={{
-                  width: "250px",
-                  height: "250px",
-                  objectFit: "contain",
-                  display: "block",
-                }}
-              />
+              {qrUrl ? (
+                <img
+                  src={qrUrl}
+                  alt="VietQR Payment Code"
+                  style={{
+                    width: "250px",
+                    height: "250px",
+                    objectFit: "contain",
+                    display: "block",
+                  }}
+                />
+              ) : (
+                <div
+                  style={{
+                    width: "250px",
+                    padding: "24px 12px",
+                    textAlign: "center",
+                    fontSize: "13px",
+                    color: "var(--text-secondary)",
+                  }}
+                >
+                  Chi nhánh chưa khai báo tài khoản ngân hàng. Vào Chi nhánh ›
+                  Chỉnh sửa để thêm.
+                </div>
+              )}
             </div>
 
             <div className={styles.qrFooterDesc}>

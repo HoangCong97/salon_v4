@@ -12,6 +12,26 @@ import {
 import { prisma } from "@salon/database";
 import { deleteOldFile } from "./file-utils";
 
+const TIME_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+/** Giờ mở/đóng cửa phải đúng dạng HH:mm và giờ mở trước giờ đóng */
+function validateOpeningHours(openTime?: string, closeTime?: string) {
+  for (const value of [openTime, closeTime]) {
+    if (value && !TIME_PATTERN.test(value)) {
+      throw new HttpException(
+        `Giờ không hợp lệ: ${value} (định dạng HH:mm)`,
+        HttpStatus.BAD_REQUEST,
+      );
+    }
+  }
+  if (openTime && closeTime && openTime >= closeTime) {
+    throw new HttpException(
+      "Giờ mở cửa phải trước giờ đóng cửa",
+      HttpStatus.BAD_REQUEST,
+    );
+  }
+}
+
 @Controller("api/tenants/:tenantId/branches")
 export class BranchController {
   // 1. GET ALL BRANCHES FOR TENANT
@@ -54,6 +74,11 @@ export class BranchController {
       instagramUrl?: string;
       tiktokUrl?: string;
       websiteUrl?: string;
+      bankId?: string | null;
+      bankAccount?: string | null;
+      bankAccountName?: string | null;
+      openTime?: string;
+      closeTime?: string;
     },
   ) {
     try {
@@ -63,6 +88,7 @@ export class BranchController {
           HttpStatus.BAD_REQUEST,
         );
       }
+      validateOpeningHours(body.openTime, body.closeTime);
 
       return await prisma.branch.create({
         data: {
@@ -80,6 +106,11 @@ export class BranchController {
           instagramUrl: body.instagramUrl || null,
           tiktokUrl: body.tiktokUrl || null,
           websiteUrl: body.websiteUrl || null,
+          bankId: body.bankId || null,
+          bankAccount: body.bankAccount || null,
+          bankAccountName: body.bankAccountName || null,
+          ...(body.openTime ? { openTime: body.openTime } : {}),
+          ...(body.closeTime ? { closeTime: body.closeTime } : {}),
         },
       });
     } catch (error) {
@@ -111,6 +142,11 @@ export class BranchController {
       instagramUrl?: string;
       tiktokUrl?: string;
       websiteUrl?: string;
+      bankId?: string | null;
+      bankAccount?: string | null;
+      bankAccountName?: string | null;
+      openTime?: string;
+      closeTime?: string;
     },
   ) {
     try {
@@ -120,6 +156,7 @@ export class BranchController {
           HttpStatus.BAD_REQUEST,
         );
       }
+      validateOpeningHours(body.openTime, body.closeTime);
 
       // Ensure branch exists and belongs to this tenant
       const existing = await prisma.branch.findFirst({
@@ -156,6 +193,15 @@ export class BranchController {
           instagramUrl: body.instagramUrl ?? null,
           tiktokUrl: body.tiktokUrl ?? null,
           websiteUrl: body.websiteUrl ?? null,
+          ...(body.bankId !== undefined ? { bankId: body.bankId || null } : {}),
+          ...(body.bankAccount !== undefined
+            ? { bankAccount: body.bankAccount || null }
+            : {}),
+          ...(body.bankAccountName !== undefined
+            ? { bankAccountName: body.bankAccountName || null }
+            : {}),
+          ...(body.openTime ? { openTime: body.openTime } : {}),
+          ...(body.closeTime ? { closeTime: body.closeTime } : {}),
           updatedAt: new Date(),
         },
       });

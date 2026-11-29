@@ -2,8 +2,9 @@ import React, { useState, useEffect } from "react";
 import { useIsMutating, useIsFetching } from "@tanstack/react-query";
 import { useAuthStore, UserRole } from "../../store/useAuthStore";
 import { useLocation } from "react-router-dom";
-import { Bell, LogOut } from "lucide-react";
+import { LogOut } from "lucide-react";
 import { useConfirm } from "../../components/desktop/ConfirmDialog";
+import NotificationBell from "./NotificationBell";
 
 export default function Topbar() {
   const { user, branches, currentBranchId, setBranch, setRole, logout } =
@@ -335,29 +336,7 @@ export default function Topbar() {
           <div className="sync-tooltip">{syncTooltip}</div>
         </div>
 
-        {/* MOCK notification button */}
-        <button
-          style={{
-            background: "none",
-            border: "none",
-            fontSize: "20px",
-            cursor: "pointer",
-            position: "relative",
-          }}
-        >
-          <Bell size={20} />
-          <span
-            style={{
-              position: "absolute",
-              top: "-2px",
-              right: "-2px",
-              width: "8px",
-              height: "8px",
-              background: "var(--color-danger)",
-              borderRadius: "50%",
-            }}
-          ></span>
-        </button>
+        <NotificationBell />
 
         {/* Divider */}
         <div

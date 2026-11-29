@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   Terminal,
   Shield,
@@ -23,59 +23,29 @@ interface AuditLog {
 }
 
 const Logs: React.FC = () => {
-  // Mock Logs
   const [selectedLog, setSelectedLog] = useState<AuditLog | null>(null);
   const [searchLog, setSearchLog] = useState("");
+  const [logs, setLogs] = useState<AuditLog[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
-  const logs: AuditLog[] = [
-    {
-      id: "LOG-001",
-      timestamp: "2026-06-23T10:30:15Z",
-      actor: "Hoàng Admin",
-      role: "Super Admin",
-      action: "Duyệt thanh toán hóa đơn INV-2026-001",
-      ip: "14.226.15.98",
-      status: "SUCCESS",
-      path: "POST /v1/billing/invoices/INV-2026-001/approve",
-      payload:
-        '{"invoiceId": "INV-2026-001", "approvedBy": "Hoàng Admin", "mrrAmount": 4794000}',
-    },
-    {
-      id: "LOG-002",
-      timestamp: "2026-06-23T10:15:22Z",
-      actor: "Hệ thống",
-      role: "Cron Job",
-      action: "Đồng bộ hóa doanh thu ngày chi nhánh (sal_daily_branch_revenue)",
-      ip: "127.0.0.1",
-      status: "SUCCESS",
-      path: "INTERNAL /jobs/sync-daily-revenue",
-      payload: '{"syncedDate": "2026-06-22", "branchesProcessed": 5}',
-    },
-    {
-      id: "LOG-003",
-      timestamp: "2026-06-23T09:44:01Z",
-      actor: "Thế Anh (Manager)",
-      role: "Manager",
-      action: "Thay đổi cấu hình SMS OTP API Twilio",
-      ip: "27.72.105.14",
-      status: "WARN",
-      path: "PATCH /v1/settings/sms",
-      payload:
-        '{"updatedFields": ["sender"], "oldSender": "+1200000000", "newSender": "+1234567890"}',
-    },
-    {
-      id: "LOG-004",
-      timestamp: "2026-06-23T08:12:45Z",
-      actor: "Khách vãng lai",
-      role: "Guest",
-      action: "Đăng nhập sai mật khẩu quá 5 lần (Tài khoản: tocviet@gmail.com)",
-      ip: "113.161.45.19",
-      status: "FAILED",
-      path: "POST /v1/auth/login",
-      payload:
-        '{"email": "tocviet@gmail.com", "reason": "Wrong Password", "attempts": 5}',
-    },
-  ];
+  useEffect(() => {
+    const fetchLogs = async () => {
+      try {
+        const res = await fetch(
+          "http://localhost:3000/api/super-admin/audit-logs",
+        );
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        setLogs(await res.json());
+        setError(null);
+      } catch (err) {
+        setError("Không tải được nhật ký hệ thống.");
+      } finally {
+        setLoading(false);
+      }
+    };
+    fetchLogs();
+  }, []);
 
   const filteredLogs = logs.filter(
     (l) =>
@@ -248,6 +218,24 @@ const Logs: React.FC = () => {
                     </td>
                   </tr>
                 ))}
+                {filteredLogs.length === 0 && (
+                  <tr>
+                    <td
+                      colSpan={6}
+                      style={{
+                        textAlign: "center",
+                        padding: "32px",
+                        color: error
+                          ? "var(--color-danger)"
+                          : "var(--text-secondary)",
+                      }}
+                    >
+                      {loading
+                        ? "Đang tải nhật ký..."
+                        : error || "Không có nhật ký nào."}
+                    </td>
+                  </tr>
+                )}
               </tbody>
             </table>
           </div>

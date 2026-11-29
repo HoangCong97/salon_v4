@@ -13,6 +13,11 @@ export interface Branch {
   instagramUrl?: string;
   tiktokUrl?: string;
   websiteUrl?: string;
+  bankId?: string | null;
+  bankAccount?: string | null;
+  bankAccountName?: string | null;
+  openTime?: string;
+  closeTime?: string;
 }
 
 export type ModalMode = "create" | "edit";

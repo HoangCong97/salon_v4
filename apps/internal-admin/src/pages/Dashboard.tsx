@@ -8,7 +8,11 @@ import {
   TrendingUp,
   RefreshCw,
 } from "lucide-react";
-import { formatCurrencyVND } from "@salon/shared-utils";
+import {
+  formatCurrencyVND,
+  formatDateVN,
+  formatTimeAgo,
+} from "@salon/shared-utils";
 import { useWebSocket } from "../hooks/useWebSocket";
 
 const Dashboard: React.FC = () => {
@@ -144,36 +148,46 @@ const Dashboard: React.FC = () => {
 
   const isAnyHealthLoading = Object.values(health).some((item) => item.loading);
 
-  const [actions, setActions] = useState([
+  const [actions, setActions] = useState<
     {
-      id: 1,
-      type: "Tenant",
-      message: "Salon 'HairSalon Việt' đăng ký dùng thử gói Basic",
-      time: "10 phút trước",
-      user: "Hệ thống",
-    },
-    {
-      id: 2,
-      type: "Billing",
-      message: "Duyệt hóa đơn gia hạn 6 tháng cho 'BarberShop Q1'",
-      time: "42 phút trước",
-      user: "Hoàng Admin",
-    },
-    {
-      id: 3,
-      type: "Security",
-      message: "Yêu cầu thay đổi mật khẩu từ chủ salon 'TinaSpa'",
-      time: "2 giờ trước",
-      user: "Hệ thống",
-    },
-    {
-      id: 4,
-      type: "API",
-      message: "Cập nhật cấu hình tích hợp SMS Brandname cho 'VinaBarber'",
-      time: "5 giờ trước",
-      user: "Thế Anh (Manager)",
-    },
-  ]);
+      id: string | number;
+      type: string;
+      message: string;
+      time: string;
+      user: string;
+    }[]
+  >([]);
+
+  // Phân loại nhật ký để tô màu nhãn
+  const getActionType = (log: { action: string; path: string; status: string }) => {
+    const text = log.action.toLowerCase();
+    if (log.path.includes("/auth/") || log.status === "FAILED") return "Security";
+    if (text.includes("hóa đơn") || text.includes("gói")) return "Billing";
+    if (text.includes("cấu hình")) return "API";
+    return "Tenant";
+  };
+
+  // Hoạt động gần đây lấy từ bảng nhật ký hệ thống (sys_audit_logs)
+  const fetchRecentActions = async () => {
+    try {
+      const res = await fetch(
+        "http://localhost:3000/api/super-admin/audit-logs?limit=8",
+      );
+      if (!res.ok) return;
+      const logs = await res.json();
+      setActions(
+        logs.map((log: any) => ({
+          id: log.id,
+          type: getActionType(log),
+          message: log.action,
+          time: formatTimeAgo(log.timestamp),
+          user: log.actor,
+        })),
+      );
+    } catch (error) {
+      console.error("Failed to fetch recent actions:", error);
+    }
+  };
 
   const fetchDashboardData = async (showLoading = true) => {
     try {
@@ -196,6 +210,7 @@ const Dashboard: React.FC = () => {
   useEffect(() => {
     fetchDashboardData(true);
     fetchAllHealth();
+    fetchRecentActions();
   }, []);
 
   // Lắng nghe sự kiện WebSocket để cập nhật dashboard real-time
@@ -284,7 +299,10 @@ const Dashboard: React.FC = () => {
     {
       title: "Doanh thu phí dịch vụ (MRR)",
       value: data?.stats ? formatCurrencyVND(data.stats.mrr) : "0 đ",
-      growth: "+12.4% so với tháng trước",
+      growth:
+        data?.stats?.mrrGrowth == null
+          ? "Chưa có doanh thu tháng trước để so sánh"
+          : `${data.stats.mrrGrowth >= 0 ? "+" : ""}${data.stats.mrrGrowth}% so với tháng trước`,
       icon: DollarSign,
       color: "var(--color-primary)",
       lightColor: "var(--color-primary-light)",
@@ -301,8 +319,10 @@ const Dashboard: React.FC = () => {
     },
     {
       title: "Chỉ số kết nối (API Uptime)",
-      value: data?.stats ? data.stats.uptime : "99.98%",
-      growth: "Uptime ổn định 30 ngày qua",
+      value: data?.stats ? data.stats.uptime : "—",
+      growth: data?.stats?.startedAt
+        ? `Backend chạy liên tục từ ${formatDateVN(data.stats.startedAt)}`
+        : "Chưa có dữ liệu",
       icon: Activity,
       color: "var(--color-warning)",
       lightColor: "var(--color-warning-light)",

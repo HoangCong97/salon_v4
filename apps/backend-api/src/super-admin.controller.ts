@@ -6,15 +6,37 @@ import {
   Delete,
   Body,
   Param,
+  Req,
   HttpStatus,
   HttpException,
 } from "@nestjs/common";
 import { prisma } from "@salon/database";
+import { Request } from "express";
 import { NotificationGateway } from "./notification.gateway";
+import { createNotification, writeAuditLog, AuditStatus } from "./system-log";
 
 @Controller("api/super-admin")
 export class SuperAdminController {
   constructor(private readonly notificationGateway: NotificationGateway) {}
+
+  // Internal-admin chưa có đăng nhập riêng nên mọi thao tác ghi nhận là Super Admin
+  private audit(
+    req: Request,
+    action: string,
+    payload: Record<string, unknown>,
+    tenantId?: string | null,
+    status: AuditStatus = "SUCCESS",
+  ) {
+    return writeAuditLog({
+      req,
+      actor: "Super Admin",
+      role: "Super Admin",
+      action,
+      payload,
+      tenantId,
+      status,
+    });
+  }
 
   // 1. GET DASHBOARD STATS
   @Get("dashboard/stats")
@@ -68,8 +90,55 @@ export class SuperAdminController {
         }
       }
 
+      // Tăng trưởng doanh thu SaaS: tổng hóa đơn đã thanh toán tháng này so với tháng trước
+      const now = new Date();
+      const thisMonthStart = new Date(now.getFullYear(), now.getMonth(), 1);
+      const lastMonthStart = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+      const [thisMonthPaid, lastMonthPaid] = await Promise.all([
+        prisma.saasInvoice.aggregate({
+          _sum: { amount: true },
+          where: {
+            paymentStatus: "PAID",
+            deletedAt: null,
+            updatedAt: { gte: thisMonthStart },
+          },
+        }),
+        prisma.saasInvoice.aggregate({
+          _sum: { amount: true },
+          where: {
+            paymentStatus: "PAID",
+            deletedAt: null,
+            updatedAt: { gte: lastMonthStart, lt: thisMonthStart },
+          },
+        }),
+      ]);
+      const thisMonthRevenue = Number(thisMonthPaid._sum.amount ?? 0);
+      const lastMonthRevenue = Number(lastMonthPaid._sum.amount ?? 0);
+      const mrrGrowth =
+        lastMonthRevenue > 0
+          ? Math.round(
+              ((thisMonthRevenue - lastMonthRevenue) / lastMonthRevenue) * 1000,
+            ) / 10
+          : null;
+
+      // Thời gian backend chạy liên tục kể từ lần khởi động gần nhất
+      const uptimeSeconds = Math.floor(process.uptime());
+      const days = Math.floor(uptimeSeconds / 86400);
+      const hours = Math.floor((uptimeSeconds % 86400) / 3600);
+      const minutes = Math.floor((uptimeSeconds % 3600) / 60);
+      const uptime =
+        days > 0
+          ? `${days} ngày ${hours} giờ`
+          : hours > 0
+            ? `${hours} giờ ${minutes} phút`
+            : `${minutes} phút`;
+
       return {
         mrr,
+        mrrGrowth,
+        thisMonthRevenue,
+        lastMonthRevenue,
+        startedAt: new Date(Date.now() - uptimeSeconds * 1000).toISOString(),
         totalTenants: totalTenantsCount,
         activeTenants: activeTenantsCount,
         suspendedTenants: suspendedTenantsCount,
@@ -77,7 +146,7 @@ export class SuperAdminController {
         totalBranches,
         totalBookings,
         plansDistribution,
-        uptime: "99.98%",
+        uptime,
       };
     } catch (error) {
       throw new HttpException(
@@ -204,6 +273,7 @@ export class SuperAdminController {
       maxStaff: any;
       features?: string[];
     },
+    @Req() req: Request,
   ) {
     try {
       // Parse values
@@ -236,10 +306,18 @@ export class SuperAdminController {
         updateData.features = body.features;
       }
 
-      return await prisma.saasPlan.update({
+      const updatedPlan = await prisma.saasPlan.update({
         where: { id },
         data: updateData,
       });
+      await this.audit(
+        req,
+        `Cập nhật giá & hạn mức gói ${updatedPlan.name}`,
+        { planId: id, ...body },
+        null,
+        "WARN",
+      );
+      return updatedPlan;
     } catch (error) {
       throw new HttpException(
         `Failed to update plan: ${(error as any).message}`,
@@ -296,6 +374,7 @@ export class SuperAdminController {
       plan: string;
       address: string;
     },
+    @Req() req: Request,
   ) {
     try {
       // Find the plan by code
@@ -340,6 +419,17 @@ export class SuperAdminController {
         createdAt: tenant.createdAt.toISOString(),
       });
 
+      await this.audit(
+        req,
+        `Tạo salon mới "${tenant.name}"`,
+        { tenantId: tenant.id, plan: body.plan, owner: body.owner },
+        tenant.id,
+      );
+      await createNotification(this.notificationGateway, {
+        type: "tenant.created",
+        message: `Salon '${tenant.name}' vừa được tạo với gói ${tenant.plan ? tenant.plan.name : "Free"}.`,
+      });
+
       return {
         id: tenant.id,
         name: tenant.name,
@@ -365,6 +455,7 @@ export class SuperAdminController {
   async toggleTenantStatus(
     @Param("id") id: string,
     @Body() body: { status: string },
+    @Req() req: Request,
   ) {
     try {
       const updated = await prisma.tenant.update({
@@ -386,6 +477,22 @@ export class SuperAdminController {
         id: updated.id,
         name: updated.name,
         status: updated.status,
+      });
+
+      const suspended = updated.status === "SUSPENDED";
+      await this.audit(
+        req,
+        `${suspended ? "Tạm ngưng" : "Kích hoạt"} salon "${updated.name}"`,
+        { tenantId: id, status: updated.status },
+        id,
+        suspended ? "WARN" : "SUCCESS",
+      );
+      await createNotification(this.notificationGateway, {
+        tenantId: id,
+        type: "tenant.status-updated",
+        message: suspended
+          ? "Tài khoản salon đã bị tạm ngưng. Vui lòng liên hệ bộ phận hỗ trợ."
+          : "Tài khoản salon đã được kích hoạt trở lại.",
       });
 
       return {
@@ -413,6 +520,7 @@ export class SuperAdminController {
   async changeTenantPlan(
     @Param("id") id: string,
     @Body() body: { planCode: string },
+    @Req() req: Request,
   ) {
     try {
       // Find the plan by code
@@ -443,6 +551,18 @@ export class SuperAdminController {
         id: updated.id,
         name: updated.name,
         planCode: updated.plan ? updated.plan.code : "FREE",
+      });
+
+      await this.audit(
+        req,
+        `Đổi gói của salon "${updated.name}" sang ${plan.name}`,
+        { tenantId: id, planCode: plan.code },
+        id,
+      );
+      await createNotification(this.notificationGateway, {
+        tenantId: id,
+        type: "tenant.plan-changed",
+        message: `Gói dịch vụ của salon đã được chuyển sang ${plan.name}.`,
       });
 
       return {
@@ -504,7 +624,7 @@ export class SuperAdminController {
 
   // 9. APPROVE SAAS INVOICE PAYMENT
   @Put("invoices/:id/approve")
-  async approveInvoice(@Param("id") id: string) {
+  async approveInvoice(@Param("id") id: string, @Req() req: Request) {
     try {
       // ID here can be the invoiceNumber (e.g., INV-2026-001)
       const inv = await prisma.saasInvoice.findFirst({
@@ -558,6 +678,27 @@ export class SuperAdminController {
         paymentMethod: updated.paymentMethod || "Chuyển khoản ngân hàng",
       });
 
+      const planName = updated.plan ? updated.plan.name : "Free";
+      await this.audit(
+        req,
+        `Duyệt thanh toán hóa đơn ${updated.invoiceNumber}`,
+        {
+          invoiceId: updated.invoiceNumber,
+          salonName: updated.tenant.name,
+          amount: Number(updated.amount),
+        },
+        updated.tenantId,
+      );
+      await createNotification(this.notificationGateway, {
+        tenantId: updated.tenantId,
+        type: "invoice.approved",
+        message: `Thanh toán hóa đơn ${updated.invoiceNumber} đã được duyệt. Gói ${planName} đã được kích hoạt.`,
+      });
+      await createNotification(this.notificationGateway, {
+        type: "invoice.approved",
+        message: `Thanh toán gia hạn thành công từ '${updated.tenant.name}' (${planName}).`,
+      });
+
       return {
         id: updated.invoiceNumber,
         dbId: updated.id,
@@ -588,6 +729,7 @@ export class SuperAdminController {
       email: string;
       address: string;
     },
+    @Req() req: Request,
   ) {
     try {
       const updated = await prisma.tenant.update({
@@ -607,6 +749,13 @@ export class SuperAdminController {
           },
         },
       });
+
+      await this.audit(
+        req,
+        `Cập nhật thông tin salon "${updated.name}"`,
+        { tenantId: id, ...body },
+        id,
+      );
 
       return {
         id: updated.id,
@@ -630,15 +779,22 @@ export class SuperAdminController {
 
   // 11. DELETE TENANT (SOFT DELETE)
   @Delete("tenants/:id")
-  async deleteTenant(@Param("id") id: string) {
+  async deleteTenant(@Param("id") id: string, @Req() req: Request) {
     try {
-      await prisma.tenant.update({
+      const deleted = await prisma.tenant.update({
         where: { id },
         data: {
           deletedAt: new Date(),
           updatedAt: new Date(),
         },
       });
+      await this.audit(
+        req,
+        `Xóa salon "${deleted.name}"`,
+        { tenantId: id },
+        id,
+        "WARN",
+      );
       return { id };
     } catch (error) {
       throw new HttpException(

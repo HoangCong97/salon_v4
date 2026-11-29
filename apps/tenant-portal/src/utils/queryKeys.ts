@@ -125,6 +125,14 @@ export const queryKeys = {
       ["dashboard", tenantId, branchId, "stats"] as const,
   },
 
+  /** Tài khoản ngân hàng nhận tiền mua gói SaaS */
+  saasBankInfo: () => ["saas-bank-info"] as const,
+
+  /** Thông báo của salon */
+  notifications: {
+    all: (tenantId: string) => ["notifications", tenantId] as const,
+  },
+
   /** Gói combo (Service Packages) */
   servicePackages: {
     list: (tenantId: string, branchId?: string | null) =>

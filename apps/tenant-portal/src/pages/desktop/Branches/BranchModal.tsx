@@ -35,6 +35,11 @@ export default function BranchModal({
   const [instagramUrl, setInstagramUrl] = useState("");
   const [tiktokUrl, setTiktokUrl] = useState("");
   const [websiteUrl, setWebsiteUrl] = useState("");
+  const [bankId, setBankId] = useState("");
+  const [bankAccount, setBankAccount] = useState("");
+  const [bankAccountName, setBankAccountName] = useState("");
+  const [openTime, setOpenTime] = useState("08:30");
+  const [closeTime, setCloseTime] = useState("20:30");
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
@@ -53,6 +58,11 @@ export default function BranchModal({
         setInstagramUrl(branch.instagramUrl || "");
         setTiktokUrl(branch.tiktokUrl || "");
         setWebsiteUrl(branch.websiteUrl || "");
+        setBankId(branch.bankId || "");
+        setBankAccount(branch.bankAccount || "");
+        setBankAccountName(branch.bankAccountName || "");
+        setOpenTime(branch.openTime || "08:30");
+        setCloseTime(branch.closeTime || "20:30");
       } else {
         setName("");
         setPhone("");
@@ -67,6 +77,11 @@ export default function BranchModal({
         setInstagramUrl("");
         setTiktokUrl("");
         setWebsiteUrl("");
+        setBankId("");
+        setBankAccount("");
+        setBankAccountName("");
+        setOpenTime("08:30");
+        setCloseTime("20:30");
       }
     }
   }, [isOpen, mode, branch]);
@@ -76,6 +91,10 @@ export default function BranchModal({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim()) return;
+    if (openTime >= closeTime) {
+      alert("Giờ mở cửa phải trước giờ đóng cửa");
+      return;
+    }
 
     setSaving(true);
     try {
@@ -93,6 +112,12 @@ export default function BranchModal({
         instagramUrl: instagramUrl || undefined,
         tiktokUrl: tiktokUrl || undefined,
         websiteUrl: websiteUrl || undefined,
+        // Gửi chuỗi rỗng để có thể xóa tài khoản đã khai báo
+        bankId: bankId.trim(),
+        bankAccount: bankAccount.trim(),
+        bankAccountName: bankAccountName.trim(),
+        openTime,
+        closeTime,
       });
       onClose();
     } catch (err: unknown) {
@@ -204,6 +229,69 @@ export default function BranchModal({
                   value={address}
                   onChange={(e) => setAddress(e.target.value)}
                   placeholder="Số nhà, tên đường, quận, thành phố..."
+                />
+              </div>
+            </div>
+
+            {/* Section: Giờ mở cửa & thanh toán */}
+            <h4 className={styles.sectionHeader}>
+              Giờ mở cửa & tài khoản nhận chuyển khoản
+            </h4>
+            <div className={styles.formGrid2Col}>
+              <div className="form-group">
+                <label className="form-label">Giờ mở cửa</label>
+                <input
+                  className={`form-input ${styles.formInputHeight}`}
+                  type="time"
+                  required
+                  value={openTime}
+                  onChange={(e) => setOpenTime(e.target.value)}
+                />
+              </div>
+              <div className="form-group">
+                <label className="form-label">Giờ đóng cửa</label>
+                <input
+                  className={`form-input ${styles.formInputHeight}`}
+                  type="time"
+                  required
+                  value={closeTime}
+                  onChange={(e) => setCloseTime(e.target.value)}
+                />
+              </div>
+              <div className="form-group">
+                <label className="form-label">
+                  Mã ngân hàng (VietQR, ví dụ: MB, VCB, TCB)
+                </label>
+                <input
+                  className={`form-input ${styles.formInputHeight}`}
+                  type="text"
+                  value={bankId}
+                  onChange={(e) => setBankId(e.target.value)}
+                  placeholder="MB"
+                />
+              </div>
+              <div className="form-group">
+                <label className="form-label">Số tài khoản</label>
+                <input
+                  className={`form-input ${styles.formInputHeight}`}
+                  type="text"
+                  value={bankAccount}
+                  onChange={(e) => setBankAccount(e.target.value)}
+                  placeholder="Số tài khoản nhận tiền ở quầy"
+                />
+              </div>
+              <div className={`form-group ${styles.gridColSpan2}`}>
+                <label className="form-label">
+                  Chủ tài khoản (không dấu, viết hoa)
+                </label>
+                <input
+                  className={`form-input ${styles.formInputHeight}`}
+                  type="text"
+                  value={bankAccountName}
+                  onChange={(e) =>
+                    setBankAccountName(e.target.value.toUpperCase())
+                  }
+                  placeholder="NGUYEN VAN A"
                 />
               </div>
             </div>

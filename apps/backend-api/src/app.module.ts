@@ -26,6 +26,7 @@ import { PayrollController } from "./payroll.controller";
 import { CustomerPortalController } from "./customer-portal.controller";
 import { DashboardController } from "./dashboard.controller";
 import { NotificationModule } from "./notification.module";
+import { SystemController } from "./system.controller";
 import { Request, Response, NextFunction } from "express";
 
 @Module({
@@ -48,6 +49,7 @@ import { Request, Response, NextFunction } from "express";
     PayrollController,
     CustomerPortalController,
     DashboardController,
+    SystemController,
   ],
   providers: [AppService],
 })

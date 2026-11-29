@@ -96,8 +96,50 @@ model Tenant {
   dailyBranchRev      DailyBranchRevenue[]
   expenditures        RevenueExpenditure[]
   saasInvoices        SaasInvoice[]
+  notifications       Notification[]
 
   @@map("tenants")
+}
+
+// Nhật ký thao tác hệ thống (hiển thị ở internal-admin › Logs)
+model AuditLog {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId  String?  @map("tenant_id") @db.Uuid
+  actor     String   @db.VarChar(255)
+  role      String   @db.VarChar(100)
+  action    String   @db.Text
+  path      String   @db.VarChar(500)
+  ip        String?  @db.VarChar(100)
+  status    String   @default("SUCCESS") @db.VarChar(20) // SUCCESS | FAILED | WARN
+  payload   Json?
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  @@index([createdAt])
+  @@map("sys_audit_logs")
+}
+
+// Thông báo: tenantId = null là thông báo cho Super Admin, có tenantId là thông báo cho salon
+model Notification {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId  String?  @map("tenant_id") @db.Uuid
+  type      String   @db.VarChar(100)
+  message   String   @db.Text
+  isRead    Boolean  @default(false) @map("is_read")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  tenant    Tenant?  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, createdAt])
+  @@map("sys_notifications")
+}
+
+// Cấu hình tích hợp hệ thống (sms | email | payment), value là JSON
+model SystemSetting {
+  key       String   @id @db.VarChar(50)
+  value     Json
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
+
+  @@map("sys_settings")
 }
 
 model Branch {
@@ -116,6 +158,13 @@ model Branch {
   instagramUrl String?   @map("instagram_url")
   tiktokUrl    String?   @map("tiktok_url")
   websiteUrl   String?   @map("website_url")
+  // Tài khoản nhận chuyển khoản ở POS (mã ngân hàng theo VietQR, ví dụ MB, VCB)
+  bankId          String?  @map("bank_id") @db.VarChar(50)
+  bankAccount     String?  @map("bank_account") @db.VarChar(50)
+  bankAccountName String?  @map("bank_account_name") @db.VarChar(255)
+  // Giờ mở/đóng cửa (HH:mm) dùng để sinh khung giờ đặt lịch online
+  openTime        String   @default("08:30") @map("open_time") @db.VarChar(5)
+  closeTime       String   @default("20:30") @map("close_time") @db.VarChar(5)
   createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz
   updatedAt DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
   deletedAt DateTime? @map("deleted_at") @db.Timestamptz

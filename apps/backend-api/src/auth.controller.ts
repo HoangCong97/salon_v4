@@ -2,11 +2,14 @@ import {
   Controller,
   Post,
   Body,
+  Req,
   HttpStatus,
   HttpException,
 } from "@nestjs/common";
 import { prisma } from "@salon/database";
+import { Request } from "express";
 import { ensureStandardRolesAndPermissions } from "./staff.controller";
+import { writeAuditLog } from "./system-log";
 
 @Controller("api/auth")
 export class AuthController {
@@ -19,6 +22,7 @@ export class AuthController {
       email?: string;
       password?: string;
     },
+    @Req() req: Request,
   ) {
     try {
       const tenantRef = body.tenantRef;
@@ -120,6 +124,15 @@ export class AuthController {
       const permissions =
         fullUser.role?.permissions.map((rp) => rp.permission.slug) || [];
 
+      await writeAuditLog({
+        req,
+        actor: fullUser.name,
+        role: fullUser.role?.name || mappedRole,
+        action: `Đăng nhập thành công (Tài khoản: ${fullUser.loginId})`,
+        tenantId: fullUser.tenantId,
+        payload: { loginId: fullUser.loginId, tenantRef: body.tenantRef },
+      });
+
       return {
         id: fullUser.id,
         name: fullUser.name,
@@ -134,6 +147,18 @@ export class AuthController {
         status: fullUser.status,
       };
     } catch (error) {
+      await writeAuditLog({
+        req,
+        actor: "Khách vãng lai",
+        role: "Guest",
+        action: `Đăng nhập thất bại (Tài khoản: ${body.loginId || body.email || "?"})`,
+        status: "FAILED",
+        payload: {
+          loginId: body.loginId || body.email,
+          tenantRef: body.tenantRef,
+          reason: (error as any).message,
+        },
+      });
       if (error instanceof HttpException) throw error;
       throw new HttpException(
         `Đăng nhập thất bại: ${(error as any).message}`,

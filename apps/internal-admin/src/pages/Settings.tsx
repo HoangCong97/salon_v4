@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   ShieldCheck,
   Mail,
@@ -7,10 +7,11 @@ import {
   Save,
   RefreshCw,
   CheckCircle2,
+  Landmark,
   AlertCircle,
 } from "lucide-react";
 
-type SettingTab = "sms" | "email" | "payment";
+type SettingTab = "sms" | "email" | "payment" | "bank";
 
 const SettingsPage: React.FC = () => {
   const [activeTab, setActiveTab] = useState<SettingTab>("sms");
@@ -20,42 +21,114 @@ const SettingsPage: React.FC = () => {
   >("idle");
   const [saveStatus, setSaveStatus] = useState<boolean>(false);
 
-  // Form State
+  const [saveError, setSaveError] = useState<string | null>(null);
+
+  // Form State — tải từ bảng sys_settings; các trường bí mật được server trả về dạng che
   const [smsConfig, setSmsConfig] = useState({
     provider: "Twilio",
-    sid: "AC8a9b2d71f481a5c9d64b3",
-    token: "••••••••••••••••••••",
-    sender: "+1234567890",
+    sid: "",
+    token: "",
+    sender: "",
   });
   const [emailConfig, setEmailConfig] = useState({
     provider: "SendGrid",
-    apiKey: "SG.8c9b2f3a.7d81a9f1_e5",
-    senderEmail: "no-reply@salonapp.com",
-    senderName: "SALON SaaS Notification",
+    apiKey: "",
+    senderEmail: "",
+    senderName: "",
   });
   const [paymentConfig, setPaymentConfig] = useState({
     gateway: "VNPAY",
-    tmnCode: "SALON001",
-    hashSecret: "••••••••••••••••••••",
-    redirectUrl: "https://api.salonapp.com/v1/payments/ipn",
+    tmnCode: "",
+    hashSecret: "",
+    redirectUrl: "",
   });
 
-  const handleTestConnection = () => {
+  const [bankConfig, setBankConfig] = useState({
+    bankId: "",
+    bankName: "",
+    accountNumber: "",
+    accountName: "",
+  });
+
+  useEffect(() => {
+    const fetchSettings = async () => {
+      try {
+        const res = await fetch(
+          "http://localhost:3000/api/super-admin/settings",
+        );
+        if (!res.ok) return;
+        const data = await res.json();
+        if (data.sms) setSmsConfig((prev) => ({ ...prev, ...data.sms }));
+        if (data.email) setEmailConfig((prev) => ({ ...prev, ...data.email }));
+        if (data.payment)
+          setPaymentConfig((prev) => ({ ...prev, ...data.payment }));
+        if (data.bank) setBankConfig((prev) => ({ ...prev, ...data.bank }));
+      } catch (err) {
+        console.error("Failed to load settings:", err);
+      }
+    };
+    fetchSettings();
+  }, []);
+
+  // Mỗi tab kiểm tra kết nối tới đúng dịch vụ qua health-check của backend
+  const HEALTH_ENDPOINTS: Partial<Record<SettingTab, string>> = {
+    sms: "twilio",
+    email: "sendgrid",
+    payment: "vnpay",
+  };
+
+  const handleTestConnection = async () => {
     setLoading(true);
     setConnectionStatus("idle");
     setSaveStatus(false);
-    setTimeout(() => {
+    try {
+      const res = await fetch(
+        `http://localhost:3000/api/super-admin/dashboard/health/${HEALTH_ENDPOINTS[activeTab]}`,
+      );
+      const data = await res.json();
+      setConnectionStatus(data.status === "UP" ? "success" : "failed");
+    } catch (err) {
+      setConnectionStatus("failed");
+    } finally {
       setLoading(false);
-      setConnectionStatus("success");
-    }, 1500);
+    }
   };
 
-  const handleSave = () => {
-    setSaveStatus(true);
+  const handleSave = async () => {
     setConnectionStatus("idle");
-    setTimeout(() => {
-      setSaveStatus(false);
-    }, 4000);
+    setSaveError(null);
+    const body =
+      activeTab === "sms"
+        ? smsConfig
+        : activeTab === "email"
+          ? emailConfig
+          : activeTab === "payment"
+            ? paymentConfig
+            : bankConfig;
+    try {
+      const res = await fetch(
+        `http://localhost:3000/api/super-admin/settings/${activeTab}`,
+        {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        },
+      );
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const saved = await res.json();
+      if (activeTab === "sms") setSmsConfig((prev) => ({ ...prev, ...saved }));
+      if (activeTab === "email")
+        setEmailConfig((prev) => ({ ...prev, ...saved }));
+      if (activeTab === "payment")
+        setPaymentConfig((prev) => ({ ...prev, ...saved }));
+      if (activeTab === "bank") setBankConfig((prev) => ({ ...prev, ...saved }));
+      setSaveStatus(true);
+      setTimeout(() => {
+        setSaveStatus(false);
+      }, 4000);
+    } catch (err) {
+      setSaveError("Lưu cấu hình thất bại. Vui lòng thử lại.");
+    }
   };
 
   return (
@@ -207,6 +280,34 @@ const SettingsPage: React.FC = () => {
           }}
         >
           <CreditCard size={16} /> Cấu hình Cổng VNPAY
+        </button>
+        <button
+          onClick={() => {
+            setActiveTab("bank");
+            setConnectionStatus("idle");
+          }}
+          style={{
+            padding: "12px 20px",
+            background: "none",
+            border: "none",
+            borderBottom:
+              activeTab === "bank"
+                ? "2px solid var(--color-primary)"
+                : "2px solid transparent",
+            color:
+              activeTab === "bank"
+                ? "var(--color-primary)"
+                : "var(--text-secondary)",
+            fontWeight: activeTab === "bank" ? 600 : 500,
+            cursor: "pointer",
+            fontSize: "14px",
+            display: "flex",
+            alignItems: "center",
+            gap: "8px",
+            transition: "all 0.15s ease",
+          }}
+        >
+          <Landmark size={16} /> Tài khoản nhận tiền gói
         </button>
       </div>
 
@@ -468,6 +569,95 @@ const SettingsPage: React.FC = () => {
           </div>
         )}
 
+        {activeTab === "bank" && (
+          <div
+            className="animate-fade-in"
+            style={{ display: "flex", flexDirection: "column", gap: "16px" }}
+          >
+            <h4
+              style={{
+                fontSize: "15px",
+                fontWeight: 600,
+                color: "var(--text-primary)",
+              }}
+            >
+              Tài khoản ngân hàng nhận tiền mua gói SaaS
+            </h4>
+            <p
+              style={{
+                margin: 0,
+                fontSize: "13px",
+                color: "var(--text-secondary)",
+              }}
+            >
+              Hiển thị cho salon khi thanh toán gói dịch vụ (kèm mã VietQR).
+            </p>
+
+            <div
+              style={{
+                display: "grid",
+                gridTemplateColumns: "1fr 1fr",
+                gap: "16px",
+              }}
+            >
+              <div className="form-group">
+                <label className="form-label">
+                  Mã ngân hàng VietQR (ví dụ: vietinbank, MB, VCB)
+                </label>
+                <input
+                  type="text"
+                  className="form-input"
+                  value={bankConfig.bankId}
+                  onChange={(e) =>
+                    setBankConfig({ ...bankConfig, bankId: e.target.value })
+                  }
+                />
+              </div>
+              <div className="form-group">
+                <label className="form-label">Tên ngân hàng hiển thị</label>
+                <input
+                  type="text"
+                  className="form-input"
+                  value={bankConfig.bankName}
+                  onChange={(e) =>
+                    setBankConfig({ ...bankConfig, bankName: e.target.value })
+                  }
+                />
+              </div>
+              <div className="form-group">
+                <label className="form-label">Số tài khoản</label>
+                <input
+                  type="text"
+                  className="form-input"
+                  value={bankConfig.accountNumber}
+                  onChange={(e) =>
+                    setBankConfig({
+                      ...bankConfig,
+                      accountNumber: e.target.value,
+                    })
+                  }
+                />
+              </div>
+              <div className="form-group">
+                <label className="form-label">
+                  Chủ tài khoản (không dấu, viết hoa)
+                </label>
+                <input
+                  type="text"
+                  className="form-input"
+                  value={bankConfig.accountName}
+                  onChange={(e) =>
+                    setBankConfig({
+                      ...bankConfig,
+                      accountName: e.target.value.toUpperCase(),
+                    })
+                  }
+                />
+              </div>
+            </div>
+          </div>
+        )}
+
         {/* Buttons and inline connection statuses */}
         <div
           style={{
@@ -530,9 +720,25 @@ const SettingsPage: React.FC = () => {
                 Kết nối thất bại. Vui lòng kiểm tra lại API credentials.
               </span>
             )}
+            {saveError && (
+              <span
+                style={{
+                  fontSize: "13px",
+                  color: "var(--color-danger)",
+                  fontWeight: 600,
+                  display: "flex",
+                  alignItems: "center",
+                  gap: "6px",
+                }}
+              >
+                <AlertCircle size={16} />
+                {saveError}
+              </span>
+            )}
           </div>
 
           <div style={{ display: "flex", gap: "12px" }}>
+            {HEALTH_ENDPOINTS[activeTab] && (
             <button
               type="button"
               className="btn btn-secondary"
@@ -542,6 +748,7 @@ const SettingsPage: React.FC = () => {
             >
               Kiểm Tra Kết Nối
             </button>
+            )}
 
             <button
               type="button"

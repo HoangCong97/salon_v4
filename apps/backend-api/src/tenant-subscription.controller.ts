@@ -12,6 +12,7 @@ import { prisma } from "@salon/database";
 import * as fs from "fs";
 import * as path from "path";
 import { NotificationGateway } from "./notification.gateway";
+import { createNotification, writeAuditLog } from "./system-log";
 import { deleteOldFile } from "./file-utils";
 
 @Controller("api/tenants")
@@ -163,6 +164,22 @@ export class TenantSubscriptionController {
         planCode: plan.code,
         amount: Number(invoice.amount),
         createdAt: invoice.createdAt.toISOString(),
+      });
+
+      await writeAuditLog({
+        actor: tenant.name,
+        role: "Salon",
+        action: `Gửi yêu cầu mua gói ${plan.name} (hóa đơn ${invoice.invoiceNumber})`,
+        tenantId,
+        payload: {
+          invoiceNumber: invoice.invoiceNumber,
+          planCode: plan.code,
+          amount: Number(invoice.amount),
+        },
+      });
+      await createNotification(this.notificationGateway, {
+        type: "tenant.buy-plan",
+        message: `Yêu cầu nâng cấp gói ${plan.name} của Salon '${tenant.name}' cần duyệt.`,
       });
 
       return {

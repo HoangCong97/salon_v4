@@ -23,6 +23,12 @@ export const useWebSocketSync = () => {
     const isOtherUser = data?.senderId && data.senderId !== currentUser?.id;
 
     switch (event) {
+      case "notifications.updated":
+        queryClient.invalidateQueries({
+          queryKey: queryKeys.notifications.all(currentTenantId),
+        });
+        break;
+
       case "staff.updated":
         queryClient.invalidateQueries({
           queryKey: queryKeys.staff.all(currentTenantId),

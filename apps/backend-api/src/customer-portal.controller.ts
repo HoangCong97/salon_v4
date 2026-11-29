@@ -245,33 +245,29 @@ export class CustomerPortalController {
       });
       const duration = service?.duration || 30;
 
-      // 2. Define salon hours (08:30 to 20:30) with 30m intervals
-      const timeSlots = [
-        "08:30",
-        "09:00",
-        "09:30",
-        "10:00",
-        "10:30",
-        "11:00",
-        "11:30",
-        "12:00",
-        "12:30",
-        "13:00",
-        "13:30",
-        "14:00",
-        "14:30",
-        "15:00",
-        "15:30",
-        "16:00",
-        "16:30",
-        "17:00",
-        "17:30",
-        "18:00",
-        "18:30",
-        "19:00",
-        "19:30",
-        "20:00",
-      ];
+      // 2. Sinh khung giờ 30 phút từ giờ mở/đóng cửa của chi nhánh
+      const branch = await prisma.branch.findFirst({
+        where: { id: branchId, tenantId, deletedAt: null },
+        select: { openTime: true, closeTime: true },
+      });
+      if (!branch) {
+        throw new HttpException("Branch not found", HttpStatus.NOT_FOUND);
+      }
+      const SLOT_MINUTES = 30;
+      const toMinutes = (hhmm: string) => {
+        const [h, m] = hhmm.split(":").map(Number);
+        return h * 60 + m;
+      };
+      const timeSlots: string[] = [];
+      for (
+        let t = toMinutes(branch.openTime);
+        t + SLOT_MINUTES <= toMinutes(branch.closeTime);
+        t += SLOT_MINUTES
+      ) {
+        timeSlots.push(
+          `${String(Math.floor(t / 60)).padStart(2, "0")}:${String(t % 60).padStart(2, "0")}`,
+        );
+      }
 
       // Current time in Vietnam (GMT+7)
       const nowVN = new Date(Date.now() + 7 * 60 * 60 * 1000);
@@ -377,8 +373,9 @@ export class CustomerPortalController {
 
       return results;
     } catch (error) {
+      if (error instanceof HttpException) throw error;
       throw new HttpException(
-        `Failed to query slots: ${(error as any).message}`,
+        `Failed to query slots:${(error as any).message}`,
         HttpStatus.INTERNAL_SERVER_ERROR,
       );
     }

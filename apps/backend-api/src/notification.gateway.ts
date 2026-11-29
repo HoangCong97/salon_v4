@@ -110,7 +110,8 @@ export class NotificationGateway
     console.log(`📢 Broadcasting system-wide event: ${event}`, data);
     const payload = JSON.stringify({ event, data });
 
-    for (const client of this.clientTenants.keys()) {
+    // Duyệt mọi client kể cả internal-admin (kết nối không kèm tenantId)
+    for (const client of this.server.clients) {
       if (client.readyState === WebSocket.OPEN) {
         try {
           client.send(payload);
