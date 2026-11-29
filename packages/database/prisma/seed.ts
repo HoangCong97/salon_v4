@@ -43,9 +43,6 @@ async function seedMockData(
   await prisma.role.deleteMany({});
   await prisma.service.deleteMany({});
 
-  await prisma.dailyEmployeeRevenue.deleteMany({});
-  await prisma.dailyBranchRevenue.deleteMany({});
-  await prisma.dailyRevenueReport.deleteMany({});
   await prisma.revenueExpenditure.deleteMany({});
 
   await prisma.branch.deleteMany({});
@@ -1137,44 +1134,7 @@ async function seedMockData(
   });
   console.log("✅ Inventories & Packages created!");
 
-  // Reports Seeding
-  await prisma.dailyRevenueReport.create({
-    data: {
-      tenantId: tenant1.id,
-      branchId: branch1a.id,
-      workDate: new Date("2026-06-23"),
-      totalRevenue: 220000,
-      totalCash: 0,
-      totalCredit: 0,
-      totalTransfer: 220000,
-      status: "COMPLETED",
-    },
-  });
-
-  await prisma.dailyBranchRevenue.create({
-    data: {
-      tenantId: tenant1.id,
-      branchId: branch1a.id,
-      workDate: new Date("2026-06-23"),
-      totalRevenue: 220000,
-      totalWalkinCount: 0,
-      totalBookedCount: 1,
-      totalCustomersToday: 1,
-    },
-  });
-
-  await prisma.dailyEmployeeRevenue.create({
-    data: {
-      tenantId: tenant1.id,
-      branchId: branch1a.id,
-      staffId: user3.id,
-      workDate: new Date("2026-06-23"),
-      totalRevenue: 220000,
-      totalBookings: 1,
-      totalCustomers: 1,
-    },
-  });
-
+  // Expenditures Seeding
   await prisma.revenueExpenditure.create({
     data: {
       tenantId: tenant1.id,
@@ -1187,7 +1147,7 @@ async function seedMockData(
       description: "Thanh toán tiền mặt bằng thuê tháng 6",
     },
   });
-  console.log("✅ Reports & Expenditures created!");
+  console.log("✅ Expenditures created!");
 }
 
 async function main() {

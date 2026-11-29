@@ -93,9 +93,6 @@ model Tenant {
   salaryConfigs       EmployeeSalaryConfig[]
   salaryAdvances      SalaryAdvance[]
   monthlyPayrolls     EmployeeMonthlyPayroll[]
-  dailyRevenueReports DailyRevenueReport[]
-  dailyEmployeeRev    DailyEmployeeRevenue[]
-  dailyBranchRev      DailyBranchRevenue[]
   expenditures        RevenueExpenditure[]
   saasInvoices        SaasInvoice[]
   notifications       Notification[]
@@ -204,9 +201,6 @@ model Branch {
   salaryConfigs       EmployeeSalaryConfig[]
   salaryAdvances      SalaryAdvance[]
   monthlyPayrolls     EmployeeMonthlyPayroll[]
-  dailyRevenueReports DailyRevenueReport[]
-  dailyEmployeeRev    DailyEmployeeRevenue[]
-  dailyBranchRev      DailyBranchRevenue[]
   expenditures        RevenueExpenditure[]
 
   @@index([tenantId])
@@ -290,7 +284,6 @@ model User {
   salaryConfigs   EmployeeSalaryConfig[]
   salaryAdvances  SalaryAdvance[]
   monthlyPayrolls EmployeeMonthlyPayroll[]
-  dailyEmployeeRev DailyEmployeeRevenue[]
 
   @@index([tenantId])
   @@index([roleId])
@@ -669,6 +662,7 @@ model CommissionTemplate {
   details CommissionTemplateDetail[]
   salaryConfigs EmployeeSalaryConfig[]
 
+  @@index([tenantId])
   @@map("commission_templates")
 }
 
@@ -685,6 +679,7 @@ model CommissionTemplateDetail {
 
   template CommissionTemplate @relation(fields: [templateId], references: [id], onDelete: Cascade)
 
+  @@index([templateId])
   @@map("commission_template_details")
 }
 
@@ -831,65 +826,6 @@ model EmployeeMonthlyPayroll {
   @@map("employee_monthly_payrolls")
 }
 
-model DailyRevenueReport {
-  id            String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  tenantId      String    @map("tenant_id") @db.Uuid
-  branchId      String    @map("branch_id") @db.Uuid
-  workDate      DateTime  @map("work_date") @db.Date
-  totalRevenue  Decimal?  @default(0) @map("total_revenue") @db.Decimal(15, 0)
-  totalCash     Decimal?  @default(0) @map("total_cash") @db.Decimal(15, 0)
-  totalCredit   Decimal?  @default(0) @map("total_credit") @db.Decimal(15, 0)
-  totalTransfer Decimal?  @default(0) @map("total_transfer") @db.Decimal(15, 0)
-  status        String    @default("COMPLETED") @db.VarChar(50)
-  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt     DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
-  deletedAt     DateTime? @map("deleted_at") @db.Timestamptz
-
-  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  branch Branch @relation(fields: [branchId], references: [id], onDelete: Cascade)
-
-  @@map("daily_revenue_reports")
-}
-
-model DailyEmployeeRevenue {
-  id             String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  tenantId       String    @map("tenant_id") @db.Uuid
-  branchId       String    @map("branch_id") @db.Uuid
-  staffId        String    @map("staff_id") @db.Uuid
-  workDate       DateTime  @map("work_date") @db.Date
-  totalRevenue   Decimal?  @default(0) @map("total_revenue") @db.Decimal(15, 0)
-  totalBookings  Int       @default(0) @map("total_bookings")
-  totalCustomers Int       @default(0) @map("total_customers")
-  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt      DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
-  deletedAt      DateTime? @map("deleted_at") @db.Timestamptz
-
-  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  branch Branch @relation(fields: [branchId], references: [id], onDelete: Cascade)
-  staff  User   @relation(fields: [staffId], references: [id], onDelete: Cascade)
-
-  @@map("daily_employee_revenue")
-}
-
-model DailyBranchRevenue {
-  id                  String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  tenantId            String    @map("tenant_id") @db.Uuid
-  branchId            String    @map("branch_id") @db.Uuid
-  workDate            DateTime  @map("work_date") @db.Date
-  totalRevenue        Decimal?  @default(0) @map("total_revenue") @db.Decimal(15, 0)
-  totalWalkinCount    Int       @default(0) @map("total_walkin_count")
-  totalBookedCount    Int       @default(0) @map("total_booked_count")
-  totalCustomersToday Int       @default(0) @map("total_customers_today")
-  createdAt           DateTime  @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt           DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
-  deletedAt           DateTime? @map("deleted_at") @db.Timestamptz
-
-  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  branch Branch @relation(fields: [branchId], references: [id], onDelete: Cascade)
-
-  @@map("daily_branch_revenue")
-}
-
 model RevenueExpenditure {
   id                     String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   tenantId               String    @map("tenant_id") @db.Uuid
@@ -907,6 +843,7 @@ model RevenueExpenditure {
   tenant Tenant  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   branch Branch? @relation(fields: [branchId], references: [id], onDelete: SetNull)
 
+  @@index([tenantId, branchId, transactionDate])
   // CHECK (revenue_expenditure_type, payment_type): viết tay trong migration 20261129122030_normalize_status_and_check_constraints
   @@map("revenue_expenditures")
 }

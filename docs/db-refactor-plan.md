@@ -1,6 +1,6 @@
 # Kế hoạch cải thiện Database (salon_v4)
 
-> Trạng thái: **Đang thực hiện** — xong GĐ 0, 1, 2, 3, 4 · Ngày khảo sát: 29/11/2026 · Nguồn số liệu: DB local `salon_v4_local`, schema `packages/database/prisma/schema.prisma`.
+> Trạng thái: **Hoàn thành** — xong GĐ 0, 1, 2, 3, 4, 5 · Ngày khảo sát: 29/11/2026 · Nguồn số liệu: DB local `salon_v4_local`, schema `packages/database/prisma/schema.prisma`.
 
 > **Bối cảnh môi trường (cập nhật 29/11/2026):** Supabase cũ của dự án **đã hỏng và không dùng nữa**. Mọi việc trong kế hoạch này làm trên **Postgres local** (`salon_v4_local`) — đây là DB làm việc duy nhất hiện tại. Sau này sẽ tạo **Supabase mới** và dựng schema từ chuỗi migration (xem "Khi kết nối Supabase mới" ở cuối file).
 
@@ -331,6 +331,26 @@ model Invoice {
 - Cập nhật `.agents/rules/database_rule.md`, `GEMINI.md`, `.cursorrules` theo quy trình migrate mới.
 
 **Hoàn tác:** khôi phục từ backup GĐ 0 / CSV đã xuất; `schema.sql` khôi phục từ git.
+
+### ✅ Kết quả thực hiện (29/11/2026)
+
+- **Backup trước khi đổi:** `D:/WorkSpace/web-project/db-backups/salon_v4_local_20261129_1932_before_gd5.dump` (691.798 bytes).
+- **Quyết định nghiệp vụ đã chốt:**
+  - **Xóa 3 bảng dữ liệu phái sinh:** `daily_revenue_reports`, `daily_branch_revenue`, `daily_employee_revenue` (backend/frontend không đọc ghi, chỉ seed cũ tạo 1 dòng mẫu/bảng).
+  - **Giữ lại:** `revenue_expenditures` (31 dòng), `commission_templates` (0 dòng), `commission_template_details` (0 dòng), đồng thời bổ sung **3 index** còn chờ từ GĐ 2 cho 3 bảng này.
+- **Migration** `packages/database/prisma/migrations/20261129123300_drop_unused_daily_revenue_tables/migration.sql`:
+  - Xóa 7 khóa ngoại và `DROP TABLE` đúng 3 bảng `daily_*`.
+  - Tạo 3 index: `commission_templates_tenant_id_idx`, `commission_template_details_template_id_idx`, `revenue_expenditures_tenant_id_branch_id_transaction_date_idx`.
+  - Đã chạy `prisma generate`, `db:status` báo "up to date", `migrate diff` rỗng (không drift).
+- **Dọn file & đồng bộ tài liệu (5b):**
+  - Đã xóa `schema.sql` lỗi thời ở thư mục gốc và xóa dòng tương ứng khỏi `.agents/project_structure.txt`.
+  - Đã cập nhật `packages/database/prisma/seed.ts` (bỏ phần `deleteMany`/`create` của 3 bảng `daily_*`).
+  - Đã đồng bộ `GEMINI.md` và `.cursorrules` theo quy trình `prisma migrate` mới và trỏ ưu tiên `CLAUDE.md`.
+- **Kiểm chứng:**
+  - DB local: còn **37 bảng**, 0 bảng `daily_*`, `invoices` 2.043 dòng, `revenue_expenditures` 31 dòng, đủ **19 `CHECK` constraint** và **3 index mới**.
+  - Dựng thử từ DB trống (`salon_v4_verify_gd5`): `prisma migrate deploy` áp sạch 5/5 migration, `migrate diff` rỗng, đủ 37 bảng + 19 `CHECK` constraint (đã xóa DB tạm).
+  - Typecheck 3 app (`backend-api`, `tenant-portal`, `internal-admin`) + `nest build` đạt.
+  - Đã khởi động lại backend mới ở cổng `3000` (PID `7712`) và gọi thử API thật (`login`, `reports/summary`, `dashboard-stats` → `200`; `POST invoices` `TRANSFER` → `400`; thiếu token → `401`).
 
 ---
 

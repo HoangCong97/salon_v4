@@ -2,6 +2,9 @@
 
 Tài liệu này là quy chuẩn và chỉ dẫn cấp cao nhất cho AI Agent (Antigravity) khi làm việc trong toàn bộ workspace `salon_v4`. Mọi hành động lập trình, tìm hiểu mã nguồn và tái cấu trúc đều phải tuân thủ nghiêm ngặt các nguyên tắc dưới đây.
 
+> [!NOTE]
+> Khi có khác biệt với code thực tế hiện tại, ưu tiên tuân theo [CLAUDE.md](file:///d:/WorkSpace/web-project/Web09_salon_v4/CLAUDE.md).
+
 ---
 
 ## 1. 🔍 Nguyên Tắc Khảo Sát Mã Nguồn (Code Exploration)
@@ -56,7 +59,7 @@ Trước khi can thiệp vào từng tầng cụ thể, hãy đọc và áp dụ
 3. **Database Standards**: [`.agents/rules/database_rule.md`](file:///c:/Workspace/salon_v4/.agents/rules/database_rule.md)
    - Tuân thủ chuẩn 3NF, đặt tên `snake_case`.
    - Khóa chính UUID/CUID, khóa ngoại quan hệ rõ ràng, index hợp lý cho các trường tìm kiếm/lọc.
-   - Mọi thay đổi cấu trúc bảng phải thực hiện qua Prisma Migration.
+   - Mọi thay đổi cấu trúc bảng phải thực hiện qua **Prisma Migration** (`backup` bằng `pg_dump` → `prisma migrate dev --create-only` → đọc SQL → `prisma migrate dev`; môi trường triển khai chỉ dùng `prisma migrate deploy`; **không dùng `prisma db push`**). Nguồn sự thật duy nhất là `packages/database/prisma/schema.prisma` + `prisma/migrations/`.
 
 4. **Monorepo Boundaries**: [`.agents/rules/monorepo_rule.md`](file:///c:/Workspace/salon_v4/.agents/rules/monorepo_rule.md)
    - Tuyệt đối KHÔNG import chéo trực tiếp giữa các thư mục trong `apps/`. Mọi chia sẻ dữ liệu/logic phải đặt tại `packages/`.

@@ -345,7 +345,6 @@ C:.
 |       \---tsconfig.json
 +---pnpm-lock.yaml
 +---pnpm-workspace.yaml
-+---schema.sql
 +---test-data-import
 |   +---danh_sach_dich_vu.csv
 |   +---danh_sach_nhan_vien.csv

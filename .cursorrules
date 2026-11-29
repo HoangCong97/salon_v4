@@ -10,7 +10,8 @@ Tài liệu này hướng dẫn AI Assistant hiểu nhanh dự án, tối ưu h�
 ## 🛠️ Quy tắc lập trình cốt lõi
 1. **Cơ sở dữ liệu (Database)**:
    - Sử dụng **Prisma ORM** từ package dùng chung `@salon/database` ([packages/database](file:///c:/Workspace/salon_v4/packages/database)). Không khởi tạo lại PrismaClient mới.
-   - Tuân thủ quy chuẩn CSDL tại [.agents/rules/database_rule.md](file:///c:/Workspace/salon_v4/.agents/rules/database_rule.md).
+   - Nguồn sự thật duy nhất là `packages/database/prisma/schema.prisma` + `prisma/migrations/`. Thay đổi schema qua `prisma migrate dev` (không dùng `prisma db push`, triển khai dùng `prisma migrate deploy`).
+   - Tuân thủ quy chuẩn CSDL tại [.agents/rules/database_rule.md](file:///c:/Workspace/salon_v4/.agents/rules/database_rule.md) và hướng dẫn thực tế tại `CLAUDE.md`.
 2. **Chia sẻ Kiểu và Tiện ích (Shared Types & Utils)**:
    - API types & DTOs: Sử dụng hoặc định nghĩa tại `@salon/shared-types` ([packages/shared-types](file:///c:/Workspace/salon_v4/packages/shared-types)).
    - Validators và formatters: Sử dụng tại `@salon/shared-utils` ([packages/shared-utils](file:///c:/Workspace/salon_v4/packages/shared-utils)).
