@@ -9,6 +9,8 @@ interface TenantFiltersProps {
   setFilterPlan: (val: string) => void;
   filterStatus: string;
   setFilterStatus: (val: string) => void;
+  filterExpiry: string;
+  setFilterExpiry: (val: string) => void;
   plans: PlanData[];
   onOpenAddModal: () => void;
 }
@@ -20,6 +22,8 @@ export const TenantFilters: React.FC<TenantFiltersProps> = ({
   setFilterPlan,
   filterStatus,
   setFilterStatus,
+  filterExpiry,
+  setFilterExpiry,
   plans,
   onOpenAddModal,
 }) => {
@@ -99,6 +103,18 @@ export const TenantFilters: React.FC<TenantFiltersProps> = ({
           <option value="ACTIVE">Hoạt động</option>
           <option value="SUSPENDED">Đang khóa</option>
           <option value="PENDING">Chờ kích hoạt</option>
+        </select>
+
+        {/* Lọc theo hạn gói */}
+        <select
+          value={filterExpiry}
+          onChange={(e) => setFilterExpiry(e.target.value)}
+          className="form-input"
+          style={{ width: "170px", fontSize: "13px" }}
+        >
+          <option value="ALL">Mọi hạn gói</option>
+          <option value="EXPIRING">Sắp hết hạn (≤ 7 ngày)</option>
+          <option value="EXPIRED">Đã hết hạn</option>
         </select>
         <div
           style={{

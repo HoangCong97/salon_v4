@@ -440,6 +440,34 @@ export const TenantDrawer: React.FC<TenantDrawerProps> = ({
                     fontSize: "13px",
                   }}
                 >
+                  <span style={{ color: "var(--text-secondary)", fontWeight: 500 }}>
+                    Hạn gói:
+                  </span>
+                  <span
+                    style={{
+                      fontWeight: 700,
+                      color:
+                        selectedTenant.planStatus === "EXPIRED"
+                          ? "var(--color-danger)"
+                          : "var(--text-primary)",
+                    }}
+                  >
+                    {!selectedTenant.planExpiresAt
+                      ? "Không thời hạn"
+                      : `${selectedTenant.planStatus === "EXPIRED" ? "Đã hết hạn " : ""}${new Date(
+                          selectedTenant.planExpiresAt,
+                        ).toLocaleDateString("vi-VN")}`}
+                  </span>
+                </div>
+
+                <div
+                  style={{
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    fontSize: "13px",
+                  }}
+                >
                   <span
                     style={{
                       color: "var(--text-secondary)",

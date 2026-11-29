@@ -9,6 +9,16 @@ export interface TenantData {
   createdAt: string;
   status: "ACTIVE" | "SUSPENDED" | "PENDING";
   address: string;
+  planName?: string;
+  /** TRIAL | ACTIVE | EXPIRED (EXPIRED do backend tính theo planExpiresAt) */
+  planStatus?: string;
+  planExpiresAt?: string | null;
+}
+
+/** Số ngày còn lại của gói; null = không thời hạn */
+export function planDaysLeft(t: Pick<TenantData, "planExpiresAt">): number | null {
+  if (!t.planExpiresAt) return null;
+  return Math.ceil((new Date(t.planExpiresAt).getTime() - Date.now()) / 86_400_000);
 }
 
 export interface PlanData {

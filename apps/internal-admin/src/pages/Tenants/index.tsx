@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from "react";
 import { formatCurrencyVND } from "@salon/shared-utils";
 
-import { TenantData, PlanData } from "./types";
+import { TenantData, PlanData, planDaysLeft } from "./types";
 import { TenantKPIs } from "./components/TenantKPIs";
 import { TenantFilters } from "./components/TenantFilters";
 import { TenantTable } from "./components/TenantTable";
@@ -25,6 +25,7 @@ const Tenants: React.FC = () => {
   // Filters State
   const [filterPlan, setFilterPlan] = useState<string>("ALL");
   const [filterStatus, setFilterStatus] = useState<string>("ALL");
+  const [filterExpiry, setFilterExpiry] = useState<string>("ALL");
   const [searchQuery, setSearchQuery] = useState<string>("");
 
   // Pagination State
@@ -73,7 +74,7 @@ const Tenants: React.FC = () => {
   // Reset page number on filter changes
   useEffect(() => {
     setCurrentPage(1);
-  }, [searchQuery, filterPlan, filterStatus, pageSize]);
+  }, [searchQuery, filterPlan, filterStatus, filterExpiry, pageSize]);
 
   const fetchData = async () => {
     try {
@@ -165,7 +166,7 @@ const Tenants: React.FC = () => {
         name: plan ? plan.name : "Premium",
         bgColor: "var(--color-primary-light)",
         color: "var(--color-primary)",
-        price: plan ? Number(plan.price) : 799000,
+        price: plan ? Number(plan.price) : 0,
       };
     }
     if (code === "PLUS") {
@@ -173,7 +174,7 @@ const Tenants: React.FC = () => {
         name: plan ? plan.name : "Plus",
         bgColor: "var(--color-info-light)",
         color: "var(--color-info)",
-        price: plan ? Number(plan.price) : 349000,
+        price: plan ? Number(plan.price) : 0,
       };
     }
     if (code === "BASIC") {
@@ -181,7 +182,7 @@ const Tenants: React.FC = () => {
         name: plan ? plan.name : "Basic",
         bgColor: "var(--color-warning-light)",
         color: "var(--color-warning)",
-        price: plan ? Number(plan.price) : 199000,
+        price: plan ? Number(plan.price) : 0,
       };
     }
 
@@ -206,21 +207,13 @@ const Tenants: React.FC = () => {
           body: JSON.stringify({ status: newStatus }),
         },
       );
-      if (res.ok) {
-        const updated = await res.json();
-        setTenants((prev) =>
-          prev.map((t) => {
-            if (t.id === id) {
-              const updatedObj = { ...t, status: updated.status };
-              if (selectedTenant && selectedTenant.id === id) {
-                setSelectedTenant(updatedObj);
-              }
-              return updatedObj;
-            }
-            return t;
-          }),
-        );
+      const updated = await res.json().catch(() => null);
+      if (!res.ok) {
+        alert(updated?.message || "Không đổi được trạng thái salon");
+        return;
       }
+      setTenants((prev) => prev.map((t) => (t.id === id ? updated : t)));
+      if (selectedTenant && selectedTenant.id === id) setSelectedTenant(updated);
     } catch (error) {
       console.error("Failed to toggle tenant status:", error);
     }
@@ -313,18 +306,23 @@ const Tenants: React.FC = () => {
         },
       );
 
-      if (res.ok) {
-        const updated = await res.json();
-        setTenants((prev) =>
-          prev.map((t) => (t.id === editingTenant.id ? updated : t)),
+      const updated = await res.json().catch(() => null);
+      if (!res.ok) {
+        alert(updated?.message || "Lỗi khi cập nhật thông tin Salon!");
+        return;
+      }
+      setTenants((prev) =>
+        prev.map((t) => (t.id === editingTenant.id ? updated : t)),
+      );
+      if (selectedTenant && selectedTenant.id === editingTenant.id) {
+        setSelectedTenant(updated);
+      }
+      setShowEditModal(false);
+      setEditingTenant(null);
+      if (updated.phoneChanged) {
+        alert(
+          `Đã đổi SĐT salon thành ${updated.phone}.\n\nChủ salon và nhân viên cần nhập SĐT mới ở ô "Cửa hàng" khi đăng nhập. ID đăng nhập và mật khẩu giữ nguyên.`,
         );
-        if (selectedTenant && selectedTenant.id === editingTenant.id) {
-          setSelectedTenant(updated);
-        }
-        setShowEditModal(false);
-        setEditingTenant(null);
-      } else {
-        alert("Lỗi khi cập nhật thông tin Salon!");
       }
     } catch (error) {
       console.error("Failed to update tenant:", error);
@@ -342,14 +340,16 @@ const Tenants: React.FC = () => {
           body: JSON.stringify({ planCode: tempPlan.toUpperCase() }),
         },
       );
-      if (res.ok) {
-        const updated = await res.json();
-        setTenants((prev) =>
-          prev.map((t) => (t.id === selectedTenant.id ? updated : t)),
-        );
-        setSelectedTenant(updated);
-        setShowPlanModal(false);
+      const updated = await res.json().catch(() => null);
+      if (!res.ok) {
+        alert(updated?.message || "Không đổi được gói");
+        return;
       }
+      setTenants((prev) =>
+        prev.map((t) => (t.id === selectedTenant.id ? updated : t)),
+      );
+      setSelectedTenant(updated);
+      setShowPlanModal(false);
     } catch (error) {
       console.error("Failed to update tenant plan:", error);
     }
@@ -377,7 +377,8 @@ const Tenants: React.FC = () => {
         setShowDeleteConfirmModal(false);
         setTenantToDelete(null);
       } else {
-        alert("Không thể xóa Salon!");
+        const err = await res.json().catch(() => null);
+        alert(err?.message || "Không thể xóa Salon!");
       }
     } catch (error) {
       console.error("Failed to delete tenant:", error);
@@ -416,8 +417,13 @@ const Tenants: React.FC = () => {
     const matchesPlan =
       filterPlan === "ALL" || t.plan.toUpperCase() === filterPlan.toUpperCase();
     const matchesStatus = filterStatus === "ALL" || t.status === filterStatus;
+    const days = planDaysLeft(t);
+    const matchesExpiry =
+      filterExpiry === "ALL" ||
+      (filterExpiry === "EXPIRED" && days !== null && days <= 0) ||
+      (filterExpiry === "EXPIRING" && days !== null && days > 0 && days <= 7);
 
-    return matchesSearch && matchesPlan && matchesStatus;
+    return matchesSearch && matchesPlan && matchesStatus && matchesExpiry;
   });
 
   // Dynamic calculations for KPI stats cards
@@ -430,7 +436,7 @@ const Tenants: React.FC = () => {
   ).length;
 
   const mrr = tenants
-    .filter((t) => t.status === "ACTIVE")
+    .filter((t) => t.status === "ACTIVE" && t.planStatus !== "EXPIRED")
     .reduce((sum, t) => sum + getPlanDetails(t.plan).price, 0);
 
   // Pagination logic
@@ -467,6 +473,8 @@ const Tenants: React.FC = () => {
         setFilterPlan={setFilterPlan}
         filterStatus={filterStatus}
         setFilterStatus={setFilterStatus}
+        filterExpiry={filterExpiry}
+        setFilterExpiry={setFilterExpiry}
         plans={plans}
         onOpenAddModal={() => setShowAddModal(true)}
       />

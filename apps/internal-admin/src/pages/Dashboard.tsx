@@ -36,128 +36,43 @@ const Dashboard: React.FC = () => {
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
 
-  // State for individual system health connection metrics
-  const [health, setHealth] = useState<
-    Record<
-      string,
-      { loading: boolean; status: string | null; latency: number | null }
-    >
-  >({
-    database: { loading: true, status: null, latency: null },
-    twilio: { loading: true, status: null, latency: null },
-    sendgrid: { loading: true, status: null, latency: null },
-    vnpay: { loading: true, status: null, latency: null },
-  });
+  // Tình trạng hệ thống: chỉ database đo được thật; các tích hợp chưa dùng thì backend báo NOT_INTEGRATED
+  const [health, setHealth] = useState<{
+    loading: boolean;
+    error: boolean;
+    database: { status: string; latency: number } | null;
+    integrations: { key: string; name: string; status: string }[];
+  }>({ loading: true, error: false, database: null, integrations: [] });
 
-  const getMetricDetails = (
-    status: string | null,
-    latency: number | null,
-    isDb = false,
-  ) => {
+  const getDbMetric = (status: string, latency: number) => {
     if (status !== "UP") {
-      return {
-        text: "Mất kết nối",
-        color: "var(--color-danger)",
-        pct: 0,
-      };
+      return { text: "Mất kết nối", color: "var(--color-danger)", pct: 0 };
     }
-
-    const lat = latency || 0;
-
-    // Calculate speed score: 0ms is 100%, 3000ms is 0%
-    const pct = Math.max(5, Math.min(100, Math.round(100 - lat / 30)));
-
-    if (isDb) {
-      if (lat < 80) {
-        return {
-          text: `Tốt (Ping: ${lat}ms)`,
-          color: "var(--color-success)",
-          pct,
-        };
-      } else if (lat < 250) {
-        return {
-          text: `Ổn định (Ping: ${lat}ms)`,
-          color: "var(--color-warning)",
-          pct,
-        };
-      } else {
-        return {
-          text: `Phản hồi chậm (Ping: ${lat}ms)`,
-          color: "var(--color-warning)",
-          pct,
-        };
-      }
-    }
-
-    // External APIs (SendGrid, VNPAY, Twilio)
-    if (lat < 300) {
-      return {
-        text: `Tốt (Ping: ${lat}ms)`,
-        color: "var(--color-success)",
-        pct,
-      };
-    } else if (lat < 800) {
-      return {
-        text: `Ổn định (Ping: ${lat}ms)`,
-        color: "var(--color-warning)",
-        pct,
-      };
-    } else {
-      return {
-        text: `Phản hồi chậm (Ping: ${lat}ms)`,
-        color: "var(--color-warning)",
-        pct,
-      };
-    }
+    // 0ms = 100%, 3000ms = 0%
+    const pct = Math.max(5, Math.min(100, Math.round(100 - latency / 30)));
+    if (latency < 80) return { text: `Tốt (Ping: ${latency}ms)`, color: "var(--color-success)", pct };
+    if (latency < 250) return { text: `Ổn định (Ping: ${latency}ms)`, color: "var(--color-warning)", pct };
+    return { text: `Phản hồi chậm (Ping: ${latency}ms)`, color: "var(--color-warning)", pct };
   };
 
-  const fetchHealthForItem = async (key: string, endpoint: string) => {
-    setHealth((prev) => ({
-      ...prev,
-      [key]: { ...prev[key], loading: true },
-    }));
+  const fetchAllHealth = async () => {
+    setHealth((prev) => ({ ...prev, loading: true, error: false }));
     try {
-      const res = await adminFetch(endpoint);
-      if (res.ok) {
-        const data = await res.json();
-        setHealth((prev) => ({
-          ...prev,
-          [key]: { loading: false, status: data.status, latency: data.latency },
-        }));
-      } else {
-        setHealth((prev) => ({
-          ...prev,
-          [key]: { loading: false, status: "DOWN", latency: 0 },
-        }));
-      }
-    } catch (error) {
-      setHealth((prev) => ({
-        ...prev,
-        [key]: { loading: false, status: "DOWN", latency: 0 },
-      }));
+      const res = await adminFetch(`${API_BASE}/super-admin/dashboard/health`);
+      if (!res.ok) throw new Error();
+      const data = await res.json();
+      setHealth({
+        loading: false,
+        error: false,
+        database: data.database,
+        integrations: data.integrations || [],
+      });
+    } catch {
+      setHealth({ loading: false, error: true, database: null, integrations: [] });
     }
   };
 
-  const fetchAllHealth = () => {
-    fetchHealthForItem(
-      "database",
-      `${API_BASE}/super-admin/dashboard/health/database`,
-    );
-    fetchHealthForItem(
-      "twilio",
-      `${API_BASE}/super-admin/dashboard/health/twilio`,
-    );
-    fetchHealthForItem(
-      "sendgrid",
-      `${API_BASE}/super-admin/dashboard/health/sendgrid`,
-    );
-    fetchHealthForItem(
-      "vnpay",
-      `${API_BASE}/super-admin/dashboard/health/vnpay`,
-    );
-  };
-
-  const isAnyHealthLoading = Object.values(health).some((item) => item.loading);
+  const isAnyHealthLoading = health.loading;
 
   const [actions, setActions] = useState<
     {
@@ -271,6 +186,24 @@ const Dashboard: React.FC = () => {
           user: "Admin",
         };
         break;
+      case "invoice.cancelled":
+        newAction = {
+          id: Date.now(),
+          type: "Billing",
+          message: `Từ chối hóa đơn ${data.id} của Salon '${data.salonName}'`,
+          time: timeStr,
+          user: "Admin",
+        };
+        break;
+      case "tenant.deleted":
+        newAction = {
+          id: Date.now(),
+          type: "Tenant",
+          message: `Xóa Salon '${data.name}'`,
+          time: timeStr,
+          user: "Admin",
+        };
+        break;
       case "tenant.plan-changed":
         newAction = {
           id: Date.now(),
@@ -289,21 +222,30 @@ const Dashboard: React.FC = () => {
     }
   });
 
-  // Compute plan distribution
-  let premiumCount = 42;
-  let basicCount = 29;
-  let freeCount = 13;
-
-  if (data?.stats?.plansDistribution) {
-    premiumCount = data.stats.plansDistribution.premium;
-    basicCount = data.stats.plansDistribution.basic;
-    freeCount = data.stats.plansDistribution.free;
-  }
-
-  const totalFiltered = premiumCount + basicCount + freeCount || 1;
-  const premiumPct = Math.round((premiumCount / totalFiltered) * 100);
-  const basicPct = Math.round((basicCount / totalFiltered) * 100);
-  const freePct = 100 - premiumPct - basicPct; // make sure it sums to 100
+  // Phân bổ gói theo dữ liệu thật (mọi gói đang có + dùng thử)
+  const PLAN_COLORS = [
+    "var(--color-danger)",
+    "var(--color-warning)",
+    "var(--color-info)",
+    "var(--color-primary)",
+    "var(--color-success)",
+    "hsl(280, 60%, 55%)",
+  ];
+  const distribution: { code: string; name: string; count: number }[] =
+    data?.stats?.plansDistribution ?? [];
+  const totalPlanCount = distribution.reduce((sum, d) => sum + d.count, 0);
+  let dashOffset = 0;
+  const planSlices = distribution.map((d, i) => {
+    const pct = totalPlanCount > 0 ? (d.count / totalPlanCount) * 100 : 0;
+    const slice = {
+      ...d,
+      pct,
+      offset: dashOffset,
+      color: PLAN_COLORS[i % PLAN_COLORS.length],
+    };
+    dashOffset += pct;
+    return slice;
+  });
 
   // Biểu đồ MRR: x trải đều 30→470, y từ 150 (0đ) lên 20 (giá trị lớn nhất làm tròn)
   const mrrHistory: { label: string; revenue: number }[] =
@@ -650,39 +592,31 @@ const Dashboard: React.FC = () => {
                 viewBox="0 0 36 36"
                 style={{ transform: "rotate(-90deg)" }}
               >
-                {/* Red - Free Plan */}
-                <circle
-                  cx="18"
-                  cy="18"
-                  r="15.915"
-                  fill="transparent"
-                  stroke="var(--color-danger)"
-                  strokeWidth="4.2"
-                  strokeDasharray={`${freePct} ${100 - freePct}`}
-                  strokeDashoffset="0"
-                />
-                {/* Yellow - Basic Plan */}
-                <circle
-                  cx="18"
-                  cy="18"
-                  r="15.915"
-                  fill="transparent"
-                  stroke="var(--color-warning)"
-                  strokeWidth="4.2"
-                  strokeDasharray={`${basicPct} ${100 - basicPct}`}
-                  strokeDashoffset={`-${freePct}`}
-                />
-                {/* Blue - Premium Plan */}
-                <circle
-                  cx="18"
-                  cy="18"
-                  r="15.915"
-                  fill="transparent"
-                  stroke="var(--color-primary)"
-                  strokeWidth="4.2"
-                  strokeDasharray={`${premiumPct} ${100 - premiumPct}`}
-                  strokeDashoffset={`-${freePct + basicPct}`}
-                />
+                {planSlices
+                  .filter((sl) => sl.pct > 0)
+                  .map((sl) => (
+                    <circle
+                      key={sl.code}
+                      cx="18"
+                      cy="18"
+                      r="15.915"
+                      fill="transparent"
+                      stroke={sl.color}
+                      strokeWidth="4.2"
+                      strokeDasharray={`${sl.pct} ${100 - sl.pct}`}
+                      strokeDashoffset={`-${sl.offset}`}
+                    />
+                  ))}
+                {totalPlanCount === 0 && (
+                  <circle
+                    cx="18"
+                    cy="18"
+                    r="15.915"
+                    fill="transparent"
+                    stroke="var(--border-color)"
+                    strokeWidth="4.2"
+                  />
+                )}
               </svg>
             </div>
 
@@ -692,119 +626,52 @@ const Dashboard: React.FC = () => {
                 flexGrow: 1,
                 display: "flex",
                 flexDirection: "column",
-                gap: "12px",
+                gap: "10px",
+                maxHeight: "250px",
+                overflowY: "auto",
               }}
             >
-              <div
-                style={{
-                  display: "flex",
-                  flexDirection: "column",
-                  fontSize: "13px",
-                }}
-              >
-                <span
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    gap: "6px",
-                    fontWeight: 500,
-                  }}
-                >
-                  <span
-                    style={{
-                      width: "8px",
-                      height: "8px",
-                      borderRadius: "50%",
-                      backgroundColor: "var(--color-primary)",
-                      display: "inline-block",
-                    }}
-                  />
-                  Premium ({premiumPct}%)
+              {loading && !data ? (
+                <span style={{ fontSize: "13px", color: "var(--text-muted)" }}>
+                  Đang tải…
                 </span>
-                <span
-                  style={{
-                    fontWeight: 600,
-                    paddingLeft: "14px",
-                    color: "var(--text-secondary)",
-                  }}
-                >
-                  {premiumCount} Salon
+              ) : totalPlanCount === 0 ? (
+                <span style={{ fontSize: "13px", color: "var(--text-muted)" }}>
+                  Chưa có dữ liệu
                 </span>
-              </div>
-
-              <div
-                style={{
-                  display: "flex",
-                  flexDirection: "column",
-                  fontSize: "13px",
-                }}
-              >
-                <span
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    gap: "6px",
-                    fontWeight: 500,
-                  }}
-                >
-                  <span
-                    style={{
-                      width: "8px",
-                      height: "8px",
-                      borderRadius: "50%",
-                      backgroundColor: "var(--color-warning)",
-                      display: "inline-block",
-                    }}
-                  />
-                  Basic ({basicPct}%)
-                </span>
-                <span
-                  style={{
-                    fontWeight: 600,
-                    paddingLeft: "14px",
-                    color: "var(--text-secondary)",
-                  }}
-                >
-                  {basicCount} Salon
-                </span>
-              </div>
-
-              <div
-                style={{
-                  display: "flex",
-                  flexDirection: "column",
-                  fontSize: "13px",
-                }}
-              >
-                <span
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    gap: "6px",
-                    fontWeight: 500,
-                  }}
-                >
-                  <span
-                    style={{
-                      width: "8px",
-                      height: "8px",
-                      borderRadius: "50%",
-                      backgroundColor: "var(--color-danger)",
-                      display: "inline-block",
-                    }}
-                  />
-                  Free Trial ({freePct}%)
-                </span>
-                <span
-                  style={{
-                    fontWeight: 600,
-                    paddingLeft: "14px",
-                    color: "var(--text-secondary)",
-                  }}
-                >
-                  {freeCount} Salon
-                </span>
-              </div>
+              ) : (
+                planSlices.map((sl) => (
+                  <div
+                    key={sl.code}
+                    style={{ display: "flex", flexDirection: "column", fontSize: "13px" }}
+                  >
+                    <span
+                      style={{ display: "flex", alignItems: "center", gap: "6px", fontWeight: 500 }}
+                    >
+                      <span
+                        style={{
+                          width: "8px",
+                          height: "8px",
+                          borderRadius: "50%",
+                          backgroundColor: sl.color,
+                          display: "inline-block",
+                          flexShrink: 0,
+                        }}
+                      />
+                      {sl.name} ({Math.round(sl.pct)}%)
+                    </span>
+                    <span
+                      style={{
+                        fontWeight: 600,
+                        paddingLeft: "14px",
+                        color: "var(--text-secondary)",
+                      }}
+                    >
+                      {sl.count} Salon
+                    </span>
+                  </div>
+                ))
+              )}
             </div>
           </div>
         </div>
@@ -917,7 +784,7 @@ const Dashboard: React.FC = () => {
             }}
           >
             <h3 className="card-title" style={{ margin: 0 }}>
-              Trạng Thái Kết Nối API & Đối Tác
+              Tình Trạng Hệ Thống
             </h3>
             <button
               onClick={fetchAllHealth}
@@ -960,113 +827,83 @@ const Dashboard: React.FC = () => {
               flexGrow: 1,
             }}
           >
-            {(() => {
-              const services = [
-                {
-                  key: "database",
-                  name: "Database PostgreSQL (Supabase Connection)",
-                  isDb: true,
-                },
-                { key: "twilio", name: "Twilio SMS Gateway API", isDb: false },
-                {
-                  key: "sendgrid",
-                  name: "SendGrid Email API Service",
-                  isDb: false,
-                },
-                {
-                  key: "vnpay",
-                  name: "VNPAY Payment IPN Gateway",
-                  isDb: false,
-                },
-              ];
-
-              return services.map((srv) => {
-                const item = health[srv.key];
-                const metric = item.loading
-                  ? {
-                      text: "Đang kết nối...",
-                      color: "var(--border-color)",
-                      pct: 0,
-                      isLoading: true,
-                    }
-                  : {
-                      ...getMetricDetails(item.status, item.latency, srv.isDb),
-                      isLoading: false,
-                    };
-
-                return (
-                  <div key={srv.key}>
-                    <div
-                      style={{
-                        display: "flex",
-                        justifyContent: "space-between",
-                        marginBottom: "6px",
-                        fontSize: "13px",
-                        alignItems: "center",
-                      }}
-                    >
-                      <span
+            {health.loading ? (
+              <span
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: "6px",
+                  color: "var(--text-muted)",
+                  fontSize: "12px",
+                }}
+              >
+                <RefreshCw size={11} className="animate-spin" /> Đang kiểm tra...
+              </span>
+            ) : health.error || !health.database ? (
+              <span style={{ fontSize: "13px", color: "var(--color-danger)" }}>
+                Không kiểm tra được tình trạng hệ thống.
+              </span>
+            ) : (
+              <>
+                {(() => {
+                  const metric = getDbMetric(health.database!.status, health.database!.latency);
+                  return (
+                    <div>
+                      <div
                         style={{
-                          fontWeight: 500,
-                          color: "var(--text-primary)",
+                          display: "flex",
+                          justifyContent: "space-between",
+                          marginBottom: "6px",
+                          fontSize: "13px",
+                          alignItems: "center",
                         }}
                       >
-                        {srv.name}
-                      </span>
-                      {metric.isLoading ? (
-                        <span
-                          style={{
-                            display: "inline-flex",
-                            alignItems: "center",
-                            gap: "6px",
-                            color: "var(--text-muted)",
-                            fontSize: "12px",
-                          }}
-                        >
-                          <RefreshCw
-                            size={11}
-                            className="animate-spin"
-                            style={{ color: "var(--color-primary)" }}
-                          />{" "}
-                          Đang kết nối...
+                        <span style={{ fontWeight: 500, color: "var(--text-primary)" }}>
+                          Cơ sở dữ liệu (PostgreSQL)
                         </span>
-                      ) : (
-                        <span
-                          style={{
-                            color: metric.color,
-                            fontWeight: 600,
-                            fontSize: "12px",
-                          }}
-                        >
+                        <span style={{ color: metric.color, fontWeight: 600, fontSize: "12px" }}>
                           {metric.text}
                         </span>
-                      )}
-                    </div>
-                    <div
-                      style={{
-                        height: "6px",
-                        backgroundColor: "var(--border-color)",
-                        borderRadius: "var(--radius-full)",
-                        overflow: "hidden",
-                      }}
-                    >
+                      </div>
                       <div
                         style={{
                           height: "6px",
-                          backgroundColor: metric.isLoading
-                            ? "var(--color-primary-light)"
-                            : metric.color,
+                          backgroundColor: "var(--border-color)",
                           borderRadius: "var(--radius-full)",
-                          width: `${metric.pct}%`,
-                          transition:
-                            "width 0.8s cubic-bezier(0.4, 0, 0.2, 1), background-color 0.5s ease",
+                          overflow: "hidden",
                         }}
-                      />
+                      >
+                        <div
+                          style={{
+                            height: "6px",
+                            backgroundColor: metric.color,
+                            borderRadius: "var(--radius-full)",
+                            width: `${metric.pct}%`,
+                            transition: "width 0.8s cubic-bezier(0.4, 0, 0.2, 1)",
+                          }}
+                        />
+                      </div>
                     </div>
+                  );
+                })()}
+                {health.integrations.map((it) => (
+                  <div
+                    key={it.key}
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      fontSize: "13px",
+                      alignItems: "center",
+                    }}
+                  >
+                    <span style={{ fontWeight: 500, color: "var(--text-primary)" }}>{it.name}</span>
+                    <span style={{ color: "var(--text-muted)", fontWeight: 600, fontSize: "12px" }}>
+                      {it.status === "NOT_INTEGRATED" ? "Chưa tích hợp" : it.status}
+                    </span>
                   </div>
-                );
-              });
-            })()}
+                ))}
+              </>
+            )}
           </div>
         </div>
       </div>

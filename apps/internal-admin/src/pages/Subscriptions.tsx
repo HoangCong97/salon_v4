@@ -22,6 +22,8 @@ import { API_BASE, adminFetch } from "../utils/adminAuth";
 
 interface PricingPlan {
   id: string;
+  code: string;
+  tenantCount: number;
   name: string;
   price: number;
   features: string[];
@@ -35,9 +37,16 @@ interface BillingInvoice {
   planName: string;
   amount: number;
   date: string;
-  status: "PAID" | "PENDING" | "OVERDUE";
+  status: "PAID" | "PENDING" | "OVERDUE" | "CANCELLED";
   paymentMethod: string | null;
 }
+
+const INVOICE_STATUS: Record<string, { label: string; badge: string }> = {
+  PAID: { label: "Đã đóng tiền", badge: "badge-success" },
+  PENDING: { label: "Chờ duyệt", badge: "badge-warning" },
+  OVERDUE: { label: "Quá hạn", badge: "badge-danger" },
+  CANCELLED: { label: "Đã từ chối", badge: "badge-danger" },
+};
 
 const formatPaymentMethod = (method: string | null) =>
   method
@@ -52,17 +61,25 @@ const Subscriptions: React.FC = () => {
 
   // Modals Visibility
   const [editingPlan, setEditingPlan] = useState<PricingPlan | null>(null);
+  // true = đang tạo gói mới (editingPlan là bản nháp rỗng)
+  const [isCreating, setIsCreating] = useState(false);
+  const [planError, setPlanError] = useState<string | null>(null);
+  const [savingPlan, setSavingPlan] = useState(false);
   const [viewingInvoice, setViewingInvoice] = useState<BillingInvoice | null>(
     null,
   );
 
   // Form State for editing plan
   const [editForm, setEditForm] = useState<{
+    name: string;
+    code: string;
     price: number;
     maxBranches: number;
     maxStaff: number;
     features: string[];
   }>({
+    name: "",
+    code: "",
     price: 0,
     maxBranches: -1,
     maxStaff: -1,
@@ -82,6 +99,8 @@ const Subscriptions: React.FC = () => {
       const plansData = await plansRes.json();
       const mappedPlans = plansData.map((p: any) => ({
         id: p.id,
+        code: p.code,
+        tenantCount: p.tenantCount ?? 0,
         name: p.name,
         price: Number(p.price),
         maxBranches: p.maxBranches,
@@ -113,40 +132,99 @@ const Subscriptions: React.FC = () => {
     if (
       event === "tenant.buy-plan" ||
       event === "invoice.approved" ||
+      event === "invoice.cancelled" ||
       event === "tenant.plan-changed"
     ) {
       fetchData(false); // Tải lại âm thầm không hiển thị vòng quay loading
     }
   });
 
+  const updateInvoiceLocal = (updated: BillingInvoice) => {
+    setInvoices((prev) => prev.map((inv) => (inv.id === updated.id ? { ...inv, ...updated } : inv)));
+    setViewingInvoice((prev) => (prev && prev.id === updated.id ? { ...prev, ...updated } : prev));
+  };
+
   const approveInvoice = async (id: string) => {
     try {
-      const res = await adminFetch(
-        `${API_BASE}/super-admin/invoices/${id}/approve`,
-        {
-          method: "PUT",
-        },
-      );
-      if (res.ok) {
-        setInvoices((prev) =>
-          prev.map((inv) =>
-            inv.id === id ? { ...inv, status: "PAID" as const } : inv,
-          ),
-        );
-        if (viewingInvoice && viewingInvoice.id === id) {
-          setViewingInvoice((prev) =>
-            prev ? { ...prev, status: "PAID" as const } : null,
-          );
-        }
+      const res = await adminFetch(`${API_BASE}/super-admin/invoices/${id}/approve`, {
+        method: "PUT",
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok) {
+        alert(data?.message || "Không duyệt được hóa đơn");
+        fetchData(false);
+        return;
       }
+      updateInvoiceLocal(data);
     } catch (error) {
       console.error("Failed to approve invoice:", error);
     }
   };
 
+  const cancelInvoice = async (id: string) => {
+    const reason = window.prompt(
+      `Từ chối hóa đơn ${id}? Nhập lý do (salon sẽ nhận được thông báo), có thể để trống:`,
+      "",
+    );
+    if (reason === null) return;
+    try {
+      const res = await adminFetch(`${API_BASE}/super-admin/invoices/${id}/cancel`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ reason }),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok) {
+        alert(data?.message || "Không từ chối được hóa đơn");
+        fetchData(false);
+        return;
+      }
+      updateInvoiceLocal(data);
+    } catch (error) {
+      console.error("Failed to cancel invoice:", error);
+    }
+  };
+
+  const handleOpenCreate = () => {
+    setIsCreating(true);
+    setPlanError(null);
+    setEditingPlan({
+      id: "",
+      code: "",
+      tenantCount: 0,
+      name: "",
+      price: 0,
+      features: [],
+      maxBranches: 1,
+      maxStaff: 5,
+    });
+    setEditForm({ name: "", code: "", price: 0, maxBranches: 1, maxStaff: 5, features: [] });
+    setBranchSelectValue("1");
+    setStaffSelectValue("5");
+  };
+
+  const handleDeletePlan = async (plan: PricingPlan) => {
+    if (!window.confirm(`Xóa gói "${plan.name}"? Salon sẽ không mua được gói này nữa.`)) return;
+    try {
+      const res = await adminFetch(`${API_BASE}/super-admin/plans/${plan.id}`, { method: "DELETE" });
+      const data = await res.json().catch(() => null);
+      if (!res.ok) {
+        alert(data?.message || "Không xóa được gói");
+        return;
+      }
+      setPlans((prev) => prev.filter((p) => p.id !== plan.id));
+    } catch (error) {
+      console.error("Failed to delete plan:", error);
+    }
+  };
+
   const handleOpenEdit = (plan: PricingPlan) => {
+    setIsCreating(false);
+    setPlanError(null);
     setEditingPlan(plan);
     setEditForm({
+      name: plan.name,
+      code: plan.code,
       price: plan.price,
       maxBranches: plan.maxBranches,
       maxStaff: plan.maxStaff,
@@ -175,41 +253,38 @@ const Subscriptions: React.FC = () => {
   const handleSavePlan = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingPlan) return;
-
+    setPlanError(null);
+    setSavingPlan(true);
     try {
+      const payload = {
+        name: editForm.name,
+        price: editForm.price,
+        maxBranches: editForm.maxBranches,
+        maxStaff: editForm.maxStaff,
+        features: editForm.features,
+        ...(isCreating ? { code: editForm.code } : {}),
+      };
       const res = await adminFetch(
-        `${API_BASE}/super-admin/plans/${editingPlan.id}`,
+        isCreating
+          ? `${API_BASE}/super-admin/plans`
+          : `${API_BASE}/super-admin/plans/${editingPlan.id}`,
         {
-          method: "PUT",
-          headers: {
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({
-            price: editForm.price,
-            maxBranches: editForm.maxBranches,
-            maxStaff: editForm.maxStaff,
-            features: editForm.features,
-          }),
+          method: isCreating ? "POST" : "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
         },
       );
-      if (res.ok) {
-        setPlans((prev) =>
-          prev.map((p) =>
-            p.id === editingPlan.id
-              ? {
-                  ...p,
-                  price: editForm.price,
-                  maxBranches: editForm.maxBranches,
-                  maxStaff: editForm.maxStaff,
-                  features: editForm.features,
-                }
-              : p,
-          ),
-        );
-        setEditingPlan(null);
+      const data = await res.json().catch(() => null);
+      if (!res.ok) {
+        setPlanError(data?.message || "Không lưu được gói");
+        return;
       }
+      await fetchData(false);
+      setEditingPlan(null);
     } catch (error) {
-      console.error("Failed to save plan quotas:", error);
+      setPlanError("Không kết nối được máy chủ");
+    } finally {
+      setSavingPlan(false);
     }
   };
 
@@ -233,7 +308,19 @@ const Subscriptions: React.FC = () => {
             <h3 className="card-title" style={{ margin: 0 }}>
               Cấu Hình Gói Subscription (Quotas)
             </h3>
+            <button
+              className="btn btn-primary"
+              style={{ marginLeft: "auto", padding: "6px 14px", fontSize: "13px" }}
+              onClick={handleOpenCreate}
+            >
+              + Thêm gói
+            </button>
           </div>
+          {!loading && plans.length === 0 && (
+            <div className="card" style={{ textAlign: "center", color: "var(--text-muted)", fontSize: "13px" }}>
+              Chưa có dữ liệu
+            </div>
+          )}
 
           <div
             style={{
@@ -286,6 +373,9 @@ const Subscriptions: React.FC = () => {
                 >
                   {plan.name}
                 </h4>
+                <div style={{ fontSize: "12px", color: "var(--text-muted)" }}>
+                  Mã: <b style={{ fontFamily: "monospace" }}>{plan.code}</b> · {plan.tenantCount} salon đang dùng
+                </div>
                 <div
                   style={{
                     display: "flex",
@@ -381,6 +471,19 @@ const Subscriptions: React.FC = () => {
                   <Edit size={14} />
                   Thay Đổi Quotas & Giá Gói
                 </button>
+                <button
+                  className="btn btn-secondary"
+                  onClick={() => handleDeletePlan(plan)}
+                  disabled={plan.tenantCount > 0}
+                  title={
+                    plan.tenantCount > 0
+                      ? "Còn salon đang dùng gói này, hãy chuyển salon sang gói khác trước"
+                      : "Xóa gói"
+                  }
+                  style={{ width: "100%", marginTop: "8px", color: "var(--color-danger)" }}
+                >
+                  Xóa gói
+                </button>
               </div>
             ))}
           </div>
@@ -417,6 +520,13 @@ const Subscriptions: React.FC = () => {
                 </tr>
               </thead>
               <tbody>
+                {!loading && invoices.length === 0 && (
+                  <tr>
+                    <td colSpan={8} style={{ textAlign: "center", color: "var(--text-muted)" }}>
+                      Chưa có dữ liệu
+                    </td>
+                  </tr>
+                )}
                 {invoices.map((inv) => (
                   <tr key={inv.id}>
                     <td style={{ fontWeight: 600, fontFamily: "monospace" }}>
@@ -451,32 +561,17 @@ const Subscriptions: React.FC = () => {
                     <td>{new Date(inv.date).toLocaleDateString("vi-VN")}</td>
                     <td>
                       <span
-                        className={`badge ${
-                          inv.status === "PAID"
-                            ? "badge-success"
-                            : inv.status === "PENDING"
-                              ? "badge-warning"
-                              : "badge-danger"
-                        }`}
-                        style={{
-                          display: "inline-flex",
-                          alignItems: "center",
-                          gap: "4px",
-                        }}
+                        className={`badge ${INVOICE_STATUS[inv.status]?.badge ?? "badge-danger"}`}
+                        style={{ display: "inline-flex", alignItems: "center", gap: "4px" }}
                       >
                         {inv.status === "PAID" ? (
-                          <>
-                            <BadgeCheck size={12} /> Đã đóng tiền
-                          </>
+                          <BadgeCheck size={12} />
                         ) : inv.status === "PENDING" ? (
-                          <>
-                            <Clock size={12} /> Chờ duyệt
-                          </>
+                          <Clock size={12} />
                         ) : (
-                          <>
-                            <ShieldAlert size={12} /> Quá hạn
-                          </>
+                          <ShieldAlert size={12} />
                         )}
+                        {INVOICE_STATUS[inv.status]?.label ?? inv.status}
                       </span>
                     </td>
                     <td style={{ textAlign: "right" }}>
@@ -499,7 +594,22 @@ const Subscriptions: React.FC = () => {
                           >
                             Duyệt Thanh Toán
                           </button>
-                        ) : (
+                        ) : null}
+                        {inv.status === "PENDING" && (
+                          <button
+                            className="btn btn-secondary"
+                            style={{
+                              padding: "6px 12px",
+                              fontSize: "12px",
+                              borderRadius: "var(--radius-sm)",
+                              color: "var(--color-danger)",
+                            }}
+                            onClick={() => cancelInvoice(inv.id)}
+                          >
+                            Từ chối
+                          </button>
+                        )}
+                        {(
                           <button
                             className="btn btn-secondary"
                             style={{
@@ -562,7 +672,7 @@ const Subscriptions: React.FC = () => {
               }}
             >
               <h3 style={{ margin: 0, fontSize: "16px", fontWeight: 600 }}>
-                Cấu hình Quotas & Tính năng: {editingPlan.name}
+                {isCreating ? "Thêm gói dịch vụ mới" : `Cấu hình Quotas & Tính năng: ${editingPlan.name}`}
               </h3>
               <button
                 onClick={() => setEditingPlan(null)}
@@ -589,10 +699,40 @@ const Subscriptions: React.FC = () => {
               }}
             >
               <div className="form-group">
+                <label className="form-label">Tên gói</label>
+                <input
+                  type="text"
+                  className="form-input"
+                  value={editForm.name}
+                  placeholder="Ví dụ: Gói Pro"
+                  onChange={(e) => setEditForm({ ...editForm, name: e.target.value })}
+                  required
+                />
+              </div>
+              {isCreating && (
+                <div className="form-group">
+                  <label className="form-label">Mã gói (không đổi được sau khi tạo)</label>
+                  <input
+                    type="text"
+                    className="form-input"
+                    value={editForm.code}
+                    placeholder="Ví dụ: PRO"
+                    onChange={(e) =>
+                      setEditForm({
+                        ...editForm,
+                        code: e.target.value.toUpperCase().replace(/[^A-Z0-9_]/g, ""),
+                      })
+                    }
+                    required
+                  />
+                </div>
+              )}
+              <div className="form-group">
                 <label className="form-label">Giá Thuê Mỗi Tháng (VNĐ)</label>
                 <input
                   type="number"
                   className="form-input"
+                  min="0"
                   value={editForm.price}
                   onChange={(e) =>
                     setEditForm({
@@ -809,6 +949,9 @@ const Subscriptions: React.FC = () => {
                 </div>
               </div>
 
+              {planError && (
+                <div style={{ color: "var(--color-danger)", fontSize: "13px" }}>{planError}</div>
+              )}
               <div
                 style={{
                   display: "flex",
@@ -827,8 +970,8 @@ const Subscriptions: React.FC = () => {
                 >
                   Hủy bỏ
                 </button>
-                <button type="submit" className="btn btn-primary">
-                  Lưu Thay Đổi
+                <button type="submit" className="btn btn-primary" disabled={savingPlan}>
+                  {savingPlan ? "Đang lưu…" : isCreating ? "Tạo gói" : "Lưu Thay Đổi"}
                 </button>
               </div>
             </form>
@@ -954,20 +1097,8 @@ const Subscriptions: React.FC = () => {
                 }}
               >
                 <span>Trạng thái thanh toán:</span>
-                <span
-                  className={`badge ${
-                    viewingInvoice.status === "PAID"
-                      ? "badge-success"
-                      : viewingInvoice.status === "PENDING"
-                        ? "badge-warning"
-                        : "badge-danger"
-                  }`}
-                >
-                  {viewingInvoice.status === "PAID"
-                    ? "Đã đóng tiền"
-                    : viewingInvoice.status === "PENDING"
-                      ? "Chờ duyệt"
-                      : "Quá hạn"}
+                <span className={`badge ${INVOICE_STATUS[viewingInvoice.status]?.badge ?? "badge-danger"}`}>
+                  {INVOICE_STATUS[viewingInvoice.status]?.label ?? viewingInvoice.status}
                 </span>
               </div>
             </div>
@@ -988,6 +1119,15 @@ const Subscriptions: React.FC = () => {
               >
                 Đóng cửa sổ
               </button>
+              {viewingInvoice.status === "PENDING" && (
+                <button
+                  className="btn btn-secondary"
+                  style={{ color: "var(--color-danger)" }}
+                  onClick={() => cancelInvoice(viewingInvoice.id)}
+                >
+                  Từ chối
+                </button>
+              )}
               {viewingInvoice.status === "PENDING" && (
                 <button
                   className="btn btn-primary"

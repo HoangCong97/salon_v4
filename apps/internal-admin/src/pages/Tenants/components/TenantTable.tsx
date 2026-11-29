@@ -10,7 +10,7 @@ import {
   ChevronRight,
 } from "lucide-react";
 import { formatDateVN } from "@salon/shared-utils";
-import { TenantData } from "../types";
+import { TenantData, planDaysLeft } from "../types";
 
 interface TenantTableProps {
   loading: boolean;
@@ -168,6 +168,35 @@ export const TenantTable: React.FC<TenantTableProps> = ({
                         >
                           {planInfo.name}
                         </span>
+                        {(() => {
+                          const days = planDaysLeft(tenant);
+                          if (days === null) {
+                            return (
+                              <div style={{ fontSize: "11px", color: "var(--text-muted)", marginTop: "4px" }}>
+                                Không thời hạn
+                              </div>
+                            );
+                          }
+                          const expired = days <= 0;
+                          return (
+                            <div
+                              style={{
+                                fontSize: "11px",
+                                marginTop: "4px",
+                                fontWeight: expired || days <= 7 ? 600 : 400,
+                                color: expired
+                                  ? "var(--color-danger)"
+                                  : days <= 7
+                                    ? "var(--color-warning)"
+                                    : "var(--text-muted)",
+                              }}
+                            >
+                              {expired
+                                ? `Đã hết hạn ${new Date(tenant.planExpiresAt!).toLocaleDateString("vi-VN")}`
+                                : `Hạn: ${new Date(tenant.planExpiresAt!).toLocaleDateString("vi-VN")} (còn ${days} ngày)`}
+                            </div>
+                          );
+                        })()}
                       </td>
                       <td
                         style={{
