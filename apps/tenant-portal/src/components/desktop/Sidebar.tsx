@@ -321,7 +321,7 @@ export default function Sidebar({ collapsed, setCollapsed }: SidebarProps) {
 
   return (
     <div
-      className={`h-screen shrink-0 relative z-50 transition-[width] duration-200 ease-[cubic-bezier(0.4,0,0.2,1)] ${
+      className={`h-screen shrink-0 relative z-[400] transition-[width] duration-200 ease-[cubic-bezier(0.4,0,0.2,1)] ${
         collapsed ? "w-[68px]" : "w-[260px]"
       }`}
     >

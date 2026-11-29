@@ -160,6 +160,10 @@ export default function Topbar() {
         padding: "0 24px",
         borderBottom: "1px solid var(--border-color)",
         flexShrink: 0,
+        // Dropdown (thông báo, chọn chi nhánh) phải nổi trên nội dung trang (POS dùng z-index tới 201),
+        // nhưng vẫn nằm dưới các modal toàn màn hình (z-index >= 1000)
+        position: "relative",
+        zIndex: 300,
       }}
     >
       {/* Title and Description */}
