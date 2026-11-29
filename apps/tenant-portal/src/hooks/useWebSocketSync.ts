@@ -25,7 +25,15 @@ export const useWebSocketSync = () => {
     switch (event) {
       // Super Admin tạm ngưng / kích hoạt lại salon → tải lại trạng thái để bật/tắt chế độ chỉ xem
       case "tenant.status-updated":
+      case "tenant.plan-changed":
         if (data?.id === currentTenantId) {
+          useAuthStore.getState().fetchSubscription();
+        }
+        break;
+
+      // Duyệt hóa đơn gia hạn → hết chế độ chỉ xem do hết hạn gói
+      case "invoice.approved":
+        if (data?.tenantId === currentTenantId) {
           useAuthStore.getState().fetchSubscription();
         }
         break;

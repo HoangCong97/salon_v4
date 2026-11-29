@@ -97,15 +97,43 @@ function useIsMobile(breakpoint = 768) {
 }
 
 export default function AdaptiveRouter() {
-  const { user, initializeSession, hasPermission } = useAuthStore();
+  const { user, initializeSession, hasPermission, impersonate } = useAuthStore();
   const isMobileScreen = useIsMobile(768);
+  // Mở từ internal-admin với ?impersonate=<mã> → đổi mã lấy phiên của chủ salon
+  const [impersonating, setImpersonating] = useState(
+    () => new URLSearchParams(window.location.search).has("impersonate"),
+  );
 
   // Kích hoạt đồng bộ hóa dữ liệu qua WebSocket
   useWebSocketSync();
 
   useEffect(() => {
-    initializeSession();
+    const params = new URLSearchParams(window.location.search);
+    const code = params.get("impersonate");
+    if (!code) {
+      initializeSession();
+      return;
+    }
+    // Xóa mã khỏi URL ngay (mã chỉ dùng một lần)
+    params.delete("impersonate");
+    const query = params.toString();
+    window.history.replaceState(
+      null,
+      "",
+      `${window.location.pathname}${query ? `?${query}` : ""}${window.location.hash}`,
+    );
+    impersonate(code)
+      .catch((e) => alert(e.message))
+      .finally(() => setImpersonating(false));
   }, []);
+
+  if (impersonating) {
+    return (
+      <div className="flex h-screen items-center justify-center text-[15px] text-[var(--text-secondary)]">
+        Đang mở phiên đăng nhập thay…
+      </div>
+    );
+  }
 
   if (!user) {
     return <Login />;

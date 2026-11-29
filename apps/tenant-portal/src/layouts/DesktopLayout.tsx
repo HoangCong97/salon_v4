@@ -45,7 +45,7 @@ export default function DesktopLayout() {
       >
         {/* Topbar Controls */}
         <Topbar />
-        <SuspendedBanner />
+        <SuspendedBanner onRenew={() => setIsPricingModalOpen(true)} />
 
         {/* Scrollable Content Container */}
         <div

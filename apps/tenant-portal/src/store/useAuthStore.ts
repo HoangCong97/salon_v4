@@ -20,6 +20,8 @@ export interface UserSession {
   tenantId?: string;
   permissions?: string[];
   status?: string;
+  /** Có giá trị khi Super Admin đang đăng nhập thay chủ salon (tên Super Admin) */
+  impersonatedBy?: string | null;
 }
 
 export interface BranchInfo {
@@ -95,6 +97,8 @@ interface AuthState {
     password: string,
     rememberMe?: boolean,
   ) => Promise<boolean>;
+  /** Đổi mã đăng nhập thay (từ internal-admin) lấy phiên của chủ salon */
+  impersonate: (code: string) => Promise<void>;
   logout: () => void;
   setRole: (role: UserRole) => void | Promise<void>;
   setBranch: (branchId: string) => void;
@@ -103,6 +107,7 @@ interface AuthState {
   setBrandInfo: (brandName: string | null, logoUrl: string | null) => void;
   fetchBrandInfo: () => Promise<void>;
   hasPermission: (permission: string) => boolean;
+  completeSession: (data: any, rememberMe: boolean) => Promise<void>;
 }
 
 // Synchronous session helper to prevent screen flicker or login bounce on app resume
@@ -229,6 +234,76 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     }
   },
 
+  completeSession: async (data: any, rememberMe: boolean) => {
+    const { accessToken, ...userData } = data;
+    setAccessToken(accessToken);
+    set({ user: userData, currentTenantId: userData.tenantId });
+
+    // Fetch branches for logged in tenant
+    const branchesRes = await authFetch(
+      `${getApiBaseUrl()}/tenants/${userData.tenantId}/branches`,
+    );
+    let mappedBranches: BranchInfo[] = [];
+    let currentBranchId: string | null = null;
+
+    if (branchesRes.ok) {
+      const branchData = await branchesRes.json();
+      if (Array.isArray(branchData) && branchData.length > 0) {
+        mappedBranches = branchData.map((b: any) => ({
+          id: b.id,
+          name: b.name,
+          address: b.address || "",
+        }));
+        currentBranchId = mappedBranches[0].id;
+      }
+    }
+
+    set({
+      branches: mappedBranches,
+      currentBranchId,
+      isLoading: false,
+    });
+
+    await get().fetchBrandInfo();
+    await get().fetchSubscription();
+
+    // Duy trì đăng nhập (Always persist in localStorage for mobile/PWA resilience)
+    localStorage.setItem("user", JSON.stringify(userData));
+    sessionStorage.setItem("user", JSON.stringify(userData));
+    if (userData.tenantId) {
+      localStorage.setItem("tenantId", userData.tenantId);
+      sessionStorage.setItem("tenantId", userData.tenantId);
+    }
+    if (currentBranchId) {
+      localStorage.setItem("branchId", currentBranchId);
+      sessionStorage.setItem("branchId", currentBranchId);
+    }
+    localStorage.setItem("branches", JSON.stringify(mappedBranches));
+    sessionStorage.setItem("branches", JSON.stringify(mappedBranches));
+    localStorage.setItem("rememberMe", String(rememberMe));
+    sessionStorage.setItem("rememberMe", String(rememberMe));
+  },
+
+  impersonate: async (code: string) => {
+    set({ isLoading: true });
+    try {
+      // Bỏ phiên cũ (nếu có) trước khi vào phiên đăng nhập thay
+      get().logout();
+      const res = await fetch(`${getApiBaseUrl()}/auth/impersonate`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ code }),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok) {
+        throw new Error(data?.message || "Không đăng nhập thay được");
+      }
+      await get().completeSession(data, false);
+    } finally {
+      set({ isLoading: false });
+    }
+  },
+
   login: async (tenantRef, loginId, password, rememberMe = true) => {
     set({ isLoading: true });
     try {
@@ -245,54 +320,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         );
       }
 
-      const { accessToken, ...userData } = await res.json();
-      setAccessToken(accessToken);
-      set({ user: userData, currentTenantId: userData.tenantId });
-
-      // Fetch branches for logged in tenant
-      const branchesRes = await authFetch(
-        `${getApiBaseUrl()}/tenants/${userData.tenantId}/branches`,
-      );
-      let mappedBranches: BranchInfo[] = [];
-      let currentBranchId: string | null = null;
-
-      if (branchesRes.ok) {
-        const branchData = await branchesRes.json();
-        if (Array.isArray(branchData) && branchData.length > 0) {
-          mappedBranches = branchData.map((b: any) => ({
-            id: b.id,
-            name: b.name,
-            address: b.address || "",
-          }));
-          currentBranchId = mappedBranches[0].id;
-        }
-      }
-
-      set({
-        branches: mappedBranches,
-        currentBranchId,
-        isLoading: false,
-      });
-
-      await get().fetchBrandInfo();
-      await get().fetchSubscription();
-
-      // Duy trì đăng nhập (Always persist in localStorage for mobile/PWA resilience)
-      localStorage.setItem("user", JSON.stringify(userData));
-      sessionStorage.setItem("user", JSON.stringify(userData));
-      if (userData.tenantId) {
-        localStorage.setItem("tenantId", userData.tenantId);
-        sessionStorage.setItem("tenantId", userData.tenantId);
-      }
-      if (currentBranchId) {
-        localStorage.setItem("branchId", currentBranchId);
-        sessionStorage.setItem("branchId", currentBranchId);
-      }
-      localStorage.setItem("branches", JSON.stringify(mappedBranches));
-      sessionStorage.setItem("branches", JSON.stringify(mappedBranches));
-      localStorage.setItem("rememberMe", String(rememberMe));
-      sessionStorage.setItem("rememberMe", String(rememberMe));
-
+      await get().completeSession(await res.json(), rememberMe);
       return true;
     } catch (e: any) {
       set({ isLoading: false });
@@ -325,6 +353,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       branches: [],
       brandName: null,
       logoUrl: null,
+      subscription: null,
     });
   },
   setRole: async (role) => {
@@ -536,10 +565,12 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   hasPermission: (permission) => {
     const user = get().user;
     if (!user) return false;
-    // Nhân viên hoặc cả salon bị tạm ngưng: chỉ được xem (backend cũng chặn thao tác ghi)
+    // Nhân viên / salon bị tạm ngưng hoặc gói đã hết hạn: chỉ được xem (backend cũng chặn thao tác ghi)
+    const sub = get().subscription;
     const readOnly =
       user.status === "SUSPENDED" ||
-      get().subscription?.tenantStatus === "SUSPENDED";
+      sub?.tenantStatus === "SUSPENDED" ||
+      sub?.planStatus === "EXPIRED";
     if (readOnly && !permission.endsWith(".view")) {
       return false;
     }
