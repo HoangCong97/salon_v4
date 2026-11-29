@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import { useAuthStore } from "../store/useAuthStore";
+import { getAccessToken } from "../utils/authToken";
 
 type MessageCallback = (event: string, data: any) => void;
 
@@ -12,7 +13,6 @@ class WebSocketService {
 
   private constructor() {
     this.url = this.getDefaultWsUrl();
-    this.connect();
   }
 
   private getDefaultWsUrl(): string {
@@ -36,9 +36,12 @@ class WebSocketService {
     return WebSocketService.instance;
   }
 
+  // Server xác định salon từ token, tenantId chỉ dùng để biết khi nào cần kết nối lại
   public updateTenant(tenantId: string | null) {
     const baseUrl = this.getDefaultWsUrl();
-    const newUrl = tenantId ? `${baseUrl}?tenantId=${tenantId}` : baseUrl;
+    const token = getAccessToken();
+    if (!tenantId || !token) return;
+    const newUrl = `${baseUrl}?token=${encodeURIComponent(token)}`;
     if (
       this.url === newUrl &&
       this.ws &&
@@ -92,7 +95,9 @@ class WebSocketService {
       }
     };
 
-    this.ws.onclose = () => {
+    this.ws.onclose = (event) => {
+      // 4401: token không hợp lệ — không thử lại, chờ đăng nhập lại
+      if (event.code === 4401) return;
       console.log("WebSocket connection closed. Retrying in 5 seconds...");
       this.scheduleReconnect();
     };

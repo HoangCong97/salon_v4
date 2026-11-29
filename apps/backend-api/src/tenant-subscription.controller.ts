@@ -15,6 +15,33 @@ import { NotificationGateway } from "./notification.gateway";
 import { createNotification, writeAuditLog } from "./system-log";
 import { deleteOldFile } from "./file-utils";
 
+const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
+
+const ALLOWED_UPLOAD_TYPES: Record<string, string> = {
+  "image/png": "png",
+  "image/jpeg": "jpg",
+  "image/jpg": "jpg",
+  "image/webp": "webp",
+  "image/gif": "gif",
+};
+
+/** Kiểm tra "magic bytes" để không tin vào content-type client khai báo */
+function matchesImageSignature(buffer: Buffer, extension: string) {
+  const hex = buffer.subarray(0, 12).toString("hex");
+  switch (extension) {
+    case "png":
+      return hex.startsWith("89504e470d0a1a0a");
+    case "jpg":
+      return hex.startsWith("ffd8ff");
+    case "gif":
+      return hex.startsWith("474946383");
+    case "webp":
+      return hex.startsWith("52494646") && hex.slice(16, 24) === "57454250";
+    default:
+      return false;
+  }
+}
+
 @Controller("api/tenants")
 export class TenantSubscriptionController {
   constructor(private readonly notificationGateway: NotificationGateway) {}
@@ -315,23 +342,35 @@ export class TenantSubscriptionController {
         throw new HttpException("Category is required", HttpStatus.BAD_REQUEST);
       }
 
-      // 1. Convert base64 data to Buffer
-      let buffer: Buffer;
-      let extension = "png";
-      let contentType = "image/png";
+      // 1. Convert base64 data to Buffer — chỉ nhận ảnh raster (SVG/HTML có thể chứa script)
       const matches = body.file.match(/^data:([A-Za-z-+\/]+);base64,(.+)$/);
-
-      if (matches && matches.length === 3) {
-        contentType = matches[1];
-        extension = matches[1].split("/")[1] || "png";
-        if (extension === "jpeg") extension = "jpg";
-        buffer = Buffer.from(matches[2], "base64");
-      } else {
-        buffer = Buffer.from(body.file, "base64");
+      const contentType = matches ? matches[1].toLowerCase() : "image/png";
+      const extension = ALLOWED_UPLOAD_TYPES[contentType];
+      if (!extension) {
+        throw new HttpException(
+          "Chỉ hỗ trợ ảnh PNG, JPG, WEBP hoặc GIF",
+          HttpStatus.BAD_REQUEST,
+        );
+      }
+      const buffer = Buffer.from(matches ? matches[2] : body.file, "base64");
+      if (buffer.length > MAX_UPLOAD_BYTES) {
+        throw new HttpException(
+          "Ảnh vượt quá dung lượng cho phép (5MB)",
+          HttpStatus.PAYLOAD_TOO_LARGE,
+        );
+      }
+      if (!matchesImageSignature(buffer, extension)) {
+        throw new HttpException(
+          "Nội dung file không phải ảnh hợp lệ",
+          HttpStatus.BAD_REQUEST,
+        );
       }
 
-      // 2. Build directories by category
-      let categoryFolder = body.category.toLowerCase();
+      // 2. Build directories by category (chỉ chữ thường, số, gạch — chặn "../")
+      let categoryFolder = body.category.toLowerCase().replace(/[^a-z0-9_-]/g, "");
+      if (!categoryFolder) {
+        throw new HttpException("Category không hợp lệ", HttpStatus.BAD_REQUEST);
+      }
       if (categoryFolder === "transactions") {
         const todayStr = new Date().toISOString().split("T")[0]; // yyyy-mm-dd
         categoryFolder = path.join("transactions", todayStr);

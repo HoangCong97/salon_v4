@@ -5,8 +5,12 @@ import {
   OnGatewayDisconnect,
   WebSocketServer,
 } from "@nestjs/websockets";
+import { JwtService } from "@nestjs/jwt";
 import { Server, WebSocket } from "ws";
 import { IncomingMessage } from "http";
+import { AuthPayload } from "./security/auth";
+
+const WS_UNAUTHORIZED = 4401;
 
 @WebSocketGateway({ cors: true })
 export class NotificationGateway
@@ -15,27 +19,43 @@ export class NotificationGateway
   @WebSocketServer()
   server!: Server;
 
+  constructor(private readonly jwt: JwtService) {}
+
   // Map of tenantId -> Set of WebSockets
   private tenantClients: Map<string, Set<WebSocket>> = new Map();
   // Map of WebSocket -> tenantId (for quick lookup during disconnect)
   private clientTenants: Map<WebSocket, string> = new Map();
+  // Các kết nối của Super Admin (internal-admin)
+  private adminClients: Set<WebSocket> = new Set();
 
   afterInit(server: Server) {
     console.log("🚀 Notification WebSocket Gateway initialized.");
   }
 
+  /**
+   * Kết nối phải kèm ?token=<access token>. Salon được gắn theo tenantId trong token
+   * (không tin tenantId do client tự gửi).
+   */
   handleConnection(client: WebSocket, request: IncomingMessage) {
-    let tenantId: string | null = null;
-    if (request && request.url) {
-      try {
-        const url = new URL(request.url, "http://localhost");
-        tenantId = url.searchParams.get("tenantId");
-      } catch (err) {
-        console.error("Failed to parse request URL in handleConnection:", err);
-      }
+    let payload: AuthPayload | null = null;
+    try {
+      const url = new URL(request?.url || "", "http://localhost");
+      const token = url.searchParams.get("token");
+      if (token) payload = this.jwt.verify<AuthPayload>(token);
+    } catch {
+      payload = null;
     }
 
-    if (tenantId) {
+    if (!payload) {
+      client.close(WS_UNAUTHORIZED, "Unauthorized");
+      return;
+    }
+
+    if (payload.kind === "admin") {
+      this.adminClients.add(client);
+      console.log(`🔌 Super Admin connected. Total admin clients: ${this.adminClients.size}`);
+    } else if (payload.tenantId) {
+      const tenantId = payload.tenantId;
       if (!this.tenantClients.has(tenantId)) {
         this.tenantClients.set(tenantId, new Set());
       }
@@ -44,8 +64,6 @@ export class NotificationGateway
       console.log(
         `🔌 Client connected to tenant: ${tenantId}. Total tenant clients: ${this.tenantClients.get(tenantId)!.size}`,
       );
-    } else {
-      console.log(`🔌 Client connected without tenantId.`);
     }
 
     // Gửi phản hồi chào mừng
@@ -61,6 +79,10 @@ export class NotificationGateway
   }
 
   handleDisconnect(client: WebSocket) {
+    if (this.adminClients.delete(client)) {
+      console.log("❌ Super Admin disconnected.");
+      return;
+    }
     const tenantId = this.clientTenants.get(client);
     if (tenantId) {
       const clients = this.tenantClients.get(tenantId);
@@ -72,46 +94,11 @@ export class NotificationGateway
       }
       this.clientTenants.delete(client);
       console.log(`❌ Client disconnected from tenant: ${tenantId}.`);
-    } else {
-      console.log(`❌ Client disconnected (no tenantId).`);
     }
   }
 
-  /**
-   * Phát đi thông báo tới tất cả các client thuộc 1 tenant cụ thể
-   */
-  broadcastToTenant(tenantId: string, event: string, data: any) {
-    console.log(
-      `📢 Broadcasting event "${event}" to tenant "${tenantId}":`,
-      data,
-    );
-    const clients = this.tenantClients.get(tenantId);
-    if (!clients) return;
-
-    const payload = JSON.stringify({ event, data });
+  private sendTo(clients: Iterable<WebSocket>, payload: string) {
     for (const client of clients) {
-      if (client.readyState === WebSocket.OPEN) {
-        try {
-          client.send(payload);
-        } catch (error) {
-          console.error(
-            `Failed to send message to client in tenant ${tenantId}:`,
-            error,
-          );
-        }
-      }
-    }
-  }
-
-  /**
-   * Phát đi thông báo tới tất cả các client đang kết nối (ví dụ: các trang Dashboard, Subscriptions của internal-admin)
-   */
-  broadcast(event: string, data: any) {
-    console.log(`📢 Broadcasting system-wide event: ${event}`, data);
-    const payload = JSON.stringify({ event, data });
-
-    // Duyệt mọi client kể cả internal-admin (kết nối không kèm tenantId)
-    for (const client of this.server.clients) {
       if (client.readyState === WebSocket.OPEN) {
         try {
           client.send(payload);
@@ -119,6 +106,30 @@ export class NotificationGateway
           console.error("Failed to send message to client:", error);
         }
       }
+    }
+  }
+
+  /**
+   * Phát đi thông báo tới tất cả các client thuộc 1 tenant cụ thể
+   */
+  broadcastToTenant(tenantId: string, event: string, data: any) {
+    console.log(`📢 Broadcasting event "${event}" to tenant "${tenantId}":`, data);
+    const clients = this.tenantClients.get(tenantId);
+    if (!clients) return;
+    this.sendTo(clients, JSON.stringify({ event, data }));
+  }
+
+  /**
+   * Phát sự kiện hệ thống cho internal-admin; nếu sự kiện liên quan một salon
+   * thì gửi thêm cho đúng salon đó (không gửi cho các salon khác).
+   */
+  broadcast(event: string, data: any, tenantId?: string | null) {
+    console.log(`📢 Broadcasting system event: ${event}`, data);
+    const payload = JSON.stringify({ event, data });
+    this.sendTo(this.adminClients, payload);
+    if (tenantId) {
+      const clients = this.tenantClients.get(tenantId);
+      if (clients) this.sendTo(clients, payload);
     }
   }
 }

@@ -133,6 +133,19 @@ model Notification {
   @@map("sys_notifications")
 }
 
+// Tài khoản Super Admin đăng nhập internal-admin (mật khẩu băm bcrypt)
+model SysAdmin {
+  id           String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  username     String    @unique @db.VarChar(100)
+  passwordHash String    @map("password_hash") @db.VarChar(255)
+  name         String    @db.VarChar(255)
+  lastLoginAt  DateTime? @map("last_login_at") @db.Timestamptz
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt    DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
+
+  @@map("sys_admins")
+}
+
 // Cấu hình tích hợp hệ thống (sms | email | payment), value là JSON
 model SystemSetting {
   key       String   @id @db.VarChar(50)

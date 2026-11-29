@@ -1,4 +1,11 @@
 import { create } from "zustand";
+import {
+  AUTH_EXPIRED_EVENT,
+  authFetch,
+  clearAccessToken,
+  getAccessToken,
+  setAccessToken,
+} from "../utils/authToken";
 
 export type UserRole = "ADMIN" | "MANAGER" | "CASHIER" | "EMPLOYEE";
 
@@ -115,7 +122,7 @@ const getStoredItem = (key: string): string | null => {
 
 const getInitialUser = (): UserSession | null => {
   const raw = getStoredItem("user");
-  if (!raw) return null;
+  if (!raw || !getAccessToken()) return null;
   try {
     return JSON.parse(raw);
   } catch {
@@ -159,7 +166,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     if (!currentTenantId) return;
     set({ subscriptionLoading: true });
     try {
-      const res = await fetch(
+      const res = await authFetch(
         `${getApiBaseUrl()}/tenants/${currentTenantId}/subscription`,
       );
       if (res.ok) {
@@ -186,7 +193,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   fetchPlans: async () => {
     set({ plansLoading: true });
     try {
-      const res = await fetch(`${getApiBaseUrl()}/tenants/plans`);
+      const res = await authFetch(`${getApiBaseUrl()}/tenants/plans`);
       if (res.ok) {
         const data = await res.json();
         set({ plans: data });
@@ -205,7 +212,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     if (!currentTenantId) return;
     set({ isBuying: true });
     try {
-      const res = await fetch(
+      const res = await authFetch(
         `${getApiBaseUrl()}/tenants/${currentTenantId}/buy-plan`,
         {
           method: "POST",
@@ -233,7 +240,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       const res = await fetch(`${getApiBaseUrl()}/auth/login`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ tenantRef, loginId, password }),
+        body: JSON.stringify({ tenantRef, loginId, password, rememberMe }),
       });
 
       if (!res.ok) {
@@ -243,11 +250,12 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         );
       }
 
-      const userData = await res.json();
+      const { accessToken, ...userData } = await res.json();
+      setAccessToken(accessToken);
       set({ user: userData, currentTenantId: userData.tenantId });
 
       // Fetch branches for logged in tenant
-      const branchesRes = await fetch(
+      const branchesRes = await authFetch(
         `${getApiBaseUrl()}/tenants/${userData.tenantId}/branches`,
       );
       let mappedBranches: BranchInfo[] = [];
@@ -298,6 +306,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   },
 
   logout: () => {
+    clearAccessToken();
     localStorage.removeItem("user");
     localStorage.removeItem("tenantId");
     localStorage.removeItem("branchId");
@@ -329,7 +338,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
 
     try {
       // 1. Fetch all roles of the tenant
-      const rolesRes = await fetch(
+      const rolesRes = await authFetch(
         `${getApiBaseUrl()}/tenants/${tenantId}/roles`,
       );
       if (!rolesRes.ok) throw new Error();
@@ -341,11 +350,11 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       );
       if (matchedRole) {
         // 2. Fetch role permission IDs
-        const rolePermsRes = await fetch(
+        const rolePermsRes = await authFetch(
           `${getApiBaseUrl()}/tenants/${tenantId}/roles/${matchedRole.id}/permissions`,
         );
         // 3. Fetch all system permissions (to map IDs to slugs)
-        const allPermsRes = await fetch(
+        const allPermsRes = await authFetch(
           `${getApiBaseUrl()}/tenants/${tenantId}/permissions`,
         );
 
@@ -402,7 +411,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   setTenant: async (tenantId) => {
     set({ currentTenantId: tenantId, isLoading: true });
     try {
-      const res = await fetch(
+      const res = await authFetch(
         `${getApiBaseUrl()}/tenants/${tenantId}/branches`,
       );
       if (res.ok) {
@@ -453,7 +462,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       const storedBranches =
         localStorage.getItem("branches") || sessionStorage.getItem("branches");
 
-      if (storedUser) {
+      if (storedUser && getAccessToken()) {
         let parsedBranches: BranchInfo[] = [];
         try {
           parsedBranches = storedBranches ? JSON.parse(storedBranches) : [];
@@ -491,56 +500,6 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         }
       }
 
-      // If no stored user, do default tenant list fetch
-      set({ isLoading: true });
-      const tenantsRes = await fetch(
-        `${getApiBaseUrl()}/super-admin/tenants`,
-      );
-      if (tenantsRes.ok) {
-        const tenantData = await tenantsRes.json();
-        if (Array.isArray(tenantData) && tenantData.length > 0) {
-          const mappedTenants = tenantData.map((t: any) => ({
-            id: t.id,
-            name: t.name,
-            status: t.status,
-          }));
-
-          // Try to select first ACTIVE tenant, or fallback to first tenant
-          const activeTenant =
-            mappedTenants.find((t) => t.status === "ACTIVE") ||
-            mappedTenants[0];
-
-          set({
-            tenants: mappedTenants,
-            currentTenantId: activeTenant.id,
-          });
-
-          // Fetch branches for selected tenant
-          const branchesRes = await fetch(
-            `${getApiBaseUrl()}/tenants/${activeTenant.id}/branches`,
-          );
-          if (branchesRes.ok) {
-            const branchData = await branchesRes.json();
-            if (Array.isArray(branchData) && branchData.length > 0) {
-              const mappedBranches = branchData.map((b: any) => ({
-                id: b.id,
-                name: b.name,
-                address: b.address || "",
-              }));
-              set({
-                branches: mappedBranches,
-                currentBranchId: mappedBranches[0].id,
-                isLoading: false,
-              });
-              try {
-                await get().fetchBrandInfo();
-                await get().fetchSubscription();
-              } catch {}
-              return;
-            }
-          }
-        }
-      }
     } catch (e) {
       console.error("Failed to initialize session from backend", e);
       if (!get().user) {
@@ -563,7 +522,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     const { currentTenantId } = get();
     if (!currentTenantId) return;
     try {
-      const res = await fetch(
+      const res = await authFetch(
         `${getApiBaseUrl()}/tenants/${currentTenantId}`,
       );
       if (res.ok) {
@@ -590,3 +549,10 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     return user.permissions?.includes(permission) || false;
   },
 }));
+
+// API trả 401 (token hết hạn / bị thu hồi) → đăng xuất về màn hình đăng nhập
+if (typeof window !== "undefined") {
+  window.addEventListener(AUTH_EXPIRED_EVENT, () => {
+    if (useAuthStore.getState().user) useAuthStore.getState().logout();
+  });
+}

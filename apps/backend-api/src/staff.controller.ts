@@ -11,6 +11,7 @@ import {
   HttpException,
 } from "@nestjs/common";
 import { prisma } from "@salon/database";
+import { hashPassword } from "./security/password";
 import { deleteOldFile } from "./file-utils";
 import { NotificationGateway } from "./notification.gateway";
 
@@ -434,7 +435,6 @@ export class StaffController {
         name: user.name,
         loginId: user.loginId,
         email: user.email || "",
-        password: user.password || "",
         phone: user.phone || "",
         sex: user.sex || "",
         baseSalary: Number(user.baseSalary),
@@ -502,7 +502,7 @@ export class StaffController {
         );
       }
 
-      const password = body.password;
+      const password = await hashPassword(body.password);
 
       // Create user
       const user = await prisma.user.create({
@@ -678,7 +678,7 @@ export class StaffController {
       }
 
       if (body.password && body.password.trim().length > 0) {
-        updateData.password = body.password;
+        updateData.password = await hashPassword(body.password);
       }
 
       // Update User

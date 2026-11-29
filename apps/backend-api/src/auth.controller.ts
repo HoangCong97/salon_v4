@@ -8,11 +8,23 @@ import {
 } from "@nestjs/common";
 import { prisma } from "@salon/database";
 import { Request } from "express";
+import { JwtService } from "@nestjs/jwt";
 import { ensureStandardRolesAndPermissions } from "./staff.controller";
 import { writeAuditLog } from "./system-log";
+import { AuthPayload, Public, TOKEN_TTL } from "./security/auth";
+import { hashPassword, isPasswordHash, verifyPassword } from "./security/password";
+import {
+  assertLoginAllowed,
+  clearLoginFailures,
+  clientIp,
+  recordLoginFailure,
+} from "./security/login-rate-limit";
 
+@Public()
 @Controller("api/auth")
 export class AuthController {
+  constructor(private readonly jwt: JwtService) {}
+
   @Post("login")
   async login(
     @Body()
@@ -21,10 +33,15 @@ export class AuthController {
       loginId?: string;
       email?: string;
       password?: string;
+      rememberMe?: boolean;
     },
     @Req() req: Request,
   ) {
+    const ip = clientIp(req);
+    const account = `${body.tenantRef || ""}/${body.loginId || body.email || ""}`;
     try {
+      assertLoginAllowed(ip, account);
+
       const tenantRef = body.tenantRef;
       const loginIdVal = body.loginId || body.email;
       const { password } = body;
@@ -87,15 +104,27 @@ export class AuthController {
         );
       }
 
-      // Find user with correct password if duplicate loginIds exist across tenants
-      const fullUser = users.find((u) => u.password === password) || users[0];
-
-      // Plaintext password comparison for local development
-      if (fullUser.password !== password) {
+      // Cùng loginId có thể tồn tại ở nhiều salon: chọn tài khoản khớp mật khẩu
+      let fullUser: (typeof users)[number] | undefined;
+      for (const u of users) {
+        if (await verifyPassword(password, u.password)) {
+          fullUser = u;
+          break;
+        }
+      }
+      if (!fullUser) {
         throw new HttpException(
           "Mật khẩu không chính xác",
           HttpStatus.UNAUTHORIZED,
         );
+      }
+
+      // Tài khoản cũ còn lưu mật khẩu dạng chữ thường: băm lại ngay
+      if (!isPasswordHash(fullUser.password)) {
+        await prisma.user.update({
+          where: { id: fullUser.id },
+          data: { password: await hashPassword(password) },
+        });
       }
 
       if (fullUser.status !== "ACTIVE" && fullUser.status !== "SUSPENDED") {
@@ -124,6 +153,18 @@ export class AuthController {
       const permissions =
         fullUser.role?.permissions.map((rp) => rp.permission.slug) || [];
 
+      clearLoginFailures(ip, account);
+      const payload: AuthPayload = {
+        sub: fullUser.id,
+        kind: "staff",
+        name: fullUser.name,
+        tenantId: fullUser.tenantId,
+        status: fullUser.status,
+      };
+      const accessToken = this.jwt.sign(payload, {
+        expiresIn: body.rememberMe ? TOKEN_TTL.staffRemember : TOKEN_TTL.staff,
+      });
+
       await writeAuditLog({
         req,
         actor: fullUser.name,
@@ -145,8 +186,13 @@ export class AuthController {
           "https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=100&q=80",
         permissions,
         status: fullUser.status,
+        accessToken,
       };
     } catch (error) {
+      const status = error instanceof HttpException ? error.getStatus() : 500;
+      if (status === HttpStatus.UNAUTHORIZED || status === HttpStatus.NOT_FOUND) {
+        recordLoginFailure(ip, account);
+      }
       await writeAuditLog({
         req,
         actor: "Khách vãng lai",
@@ -165,5 +211,59 @@ export class AuthController {
         HttpStatus.INTERNAL_SERVER_ERROR,
       );
     }
+  }
+
+  // Đăng nhập Super Admin (internal-admin)
+  @Post("admin/login")
+  async adminLogin(
+    @Body() body: { username?: string; password?: string },
+    @Req() req: Request,
+  ) {
+    const ip = clientIp(req);
+    const account = `admin/${body.username || ""}`;
+    assertLoginAllowed(ip, account);
+
+    const admin = body.username
+      ? await prisma.sysAdmin.findUnique({
+          where: { username: body.username.toLowerCase().trim() },
+        })
+      : null;
+    const valid =
+      !!admin && !!body.password && (await verifyPassword(body.password, admin.passwordHash));
+
+    if (!admin || !valid) {
+      recordLoginFailure(ip, account);
+      await writeAuditLog({
+        req,
+        actor: "Khách vãng lai",
+        role: "Guest",
+        action: `Đăng nhập Super Admin thất bại (Tài khoản: ${body.username || "?"})`,
+        status: "FAILED",
+        payload: { username: body.username },
+      });
+      throw new HttpException(
+        "Tên đăng nhập hoặc mật khẩu không chính xác",
+        HttpStatus.UNAUTHORIZED,
+      );
+    }
+
+    clearLoginFailures(ip, account);
+    await prisma.sysAdmin.update({
+      where: { id: admin.id },
+      data: { lastLoginAt: new Date() },
+    });
+    await writeAuditLog({
+      req,
+      actor: admin.name,
+      role: "Super Admin",
+      action: "Đăng nhập Super Admin thành công",
+      payload: { username: admin.username },
+    });
+
+    const payload: AuthPayload = { sub: admin.id, kind: "admin", name: admin.name };
+    return {
+      accessToken: this.jwt.sign(payload, { expiresIn: TOKEN_TTL.admin }),
+      admin: { id: admin.id, username: admin.username, name: admin.name },
+    };
   }
 }

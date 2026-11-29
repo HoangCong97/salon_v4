@@ -1,9 +1,25 @@
 import React from "react";
+import { useQuery } from "@tanstack/react-query";
+import { formatCurrencyVND } from "@salon/shared-utils";
+import { api } from "../../utils/apiClient";
 import { useAuthStore, UserRole } from "../../store/useAuthStore";
 import { useConfirm } from "../../components/desktop/ConfirmDialog";
 
 export default function Profile() {
   const { user, setRole, logout } = useAuthStore();
+  const currentTenantId = useAuthStore((s) => s.currentTenantId);
+  const { data: earnings } = useQuery({
+    queryKey: ["my-earnings", currentTenantId, user?.id],
+    queryFn: () =>
+      api.get<{
+        totalCommission: number;
+        serviceCommission: number;
+        productCommission: number;
+        servicesCompleted: number;
+      }>(`/tenants/${currentTenantId}/my-earnings/today`),
+    enabled: !!currentTenantId && !!user,
+    staleTime: 60_000,
+  });
   const confirm = useConfirm();
 
   const storedUserStr =
@@ -82,10 +98,10 @@ export default function Profile() {
             marginBottom: "4px",
           }}
         >
-          680,000đ
+          {formatCurrencyVND(earnings?.totalCommission ?? 0)}
         </h2>
         <p style={{ color: "var(--text-secondary)", fontSize: "13px" }}>
-          Từ 3 dịch vụ đã hoàn thành.
+          Từ {earnings?.servicesCompleted ?? 0} dịch vụ đã hoàn thành.
         </p>
 
         <div
@@ -101,13 +117,17 @@ export default function Profile() {
             <div style={{ color: "var(--text-secondary)", fontSize: "12px" }}>
               Thực hiện dịch vụ
             </div>
-            <div style={{ fontWeight: "600", fontSize: "15px" }}>580,000đ</div>
+            <div style={{ fontWeight: "600", fontSize: "15px" }}>
+              {formatCurrencyVND(earnings?.serviceCommission ?? 0)}
+            </div>
           </div>
           <div>
             <div style={{ color: "var(--text-secondary)", fontSize: "12px" }}>
               Bán sản phẩm
             </div>
-            <div style={{ fontWeight: "600", fontSize: "15px" }}>100,000đ</div>
+            <div style={{ fontWeight: "600", fontSize: "15px" }}>
+              {formatCurrencyVND(earnings?.productCommission ?? 0)}
+            </div>
           </div>
         </div>
       </div>

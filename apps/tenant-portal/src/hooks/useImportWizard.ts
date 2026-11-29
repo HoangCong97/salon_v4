@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { api } from "../utils/apiClient";
 import * as XLSX from "xlsx";
+import { authFetch } from "../utils/authToken";
 
 export interface TargetField {
   field: string;
@@ -102,7 +103,7 @@ export function useImportWizard(targetSchema: TargetField[]) {
   // Request AI mapping suggestions from backend
   const getMappingSuggestions = async (headers: string[], samples: any[][]) => {
     try {
-      const res = await fetch("http://localhost:3000/api/import/analyze", {
+      const res = await authFetch("http://localhost:3000/api/import/analyze", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

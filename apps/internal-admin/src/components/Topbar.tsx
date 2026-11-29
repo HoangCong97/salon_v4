@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import { formatTimeAgo } from "@salon/shared-utils";
 import { useAdminNotifications } from "../hooks/useAdminNotifications";
+import { clearAdminSession, getAdminProfile } from "../utils/adminAuth";
 
 interface TopbarProps {
   activePage: string;
@@ -25,6 +26,7 @@ const Topbar: React.FC<TopbarProps> = ({
   const [showNotifications, setShowNotifications] = useState(false);
   const [showProfileMenu, setShowProfileMenu] = useState(false);
   const notifications = useAdminNotifications();
+  const adminProfile = getAdminProfile();
 
   // Determine page title and breadcrumbs
   const getPageTitleInfo = () => {
@@ -339,7 +341,7 @@ const Topbar: React.FC<TopbarProps> = ({
                 fontSize: "14px",
               }}
             >
-              AD
+              {(adminProfile?.name || "AD").slice(0, 2).toUpperCase()}
             </div>
             <div style={{ textAlign: "left", display: "block" }}>
               <div
@@ -349,7 +351,7 @@ const Topbar: React.FC<TopbarProps> = ({
                   color: "var(--text-primary)",
                 }}
               >
-                Hoàng Admin
+                {adminProfile?.name || "Super Admin"}
               </div>
               <div style={{ fontSize: "11px", color: "var(--text-secondary)" }}>
                 Super Admin
@@ -434,6 +436,10 @@ const Topbar: React.FC<TopbarProps> = ({
                 }}
               />
               <button
+                onClick={() => {
+                  clearAdminSession();
+                  window.location.reload();
+                }}
                 style={{
                   display: "flex",
                   alignItems: "center",

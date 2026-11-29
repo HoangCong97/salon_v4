@@ -1,5 +1,6 @@
 import { Injectable } from "@nestjs/common";
 import { prisma } from "@salon/database";
+import { hashPassword } from "../../security/password";
 import { BaseImportStrategy } from "./base-import.strategy";
 
 @Injectable()
@@ -130,8 +131,8 @@ export class StaffImportStrategy extends BaseImportStrategy {
             },
           });
         } else {
-          // Default password to 123456
-          const defaultPassword = "123456";
+          // Mật khẩu mặc định 123456 (đã băm) — nhân viên nên đổi sau lần đăng nhập đầu
+          const defaultPassword = await hashPassword("123456");
           const newUser = await prisma.user.create({
             data: {
               tenantId,

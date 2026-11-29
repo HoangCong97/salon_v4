@@ -1,4 +1,6 @@
 import { PrismaClient, Prisma } from "@prisma/client";
+import * as bcrypt from "bcryptjs";
+import { randomBytes } from "crypto";
 
 /**
  * Dữ liệu trước đây được viết cứng (mock) trong internal-admin & tenant-portal:
@@ -109,6 +111,59 @@ const ADMIN_NOTIFICATIONS: Prisma.NotificationCreateManyInput[] = [
   },
 ];
 
+const isHash = (value: string | null) => !!value && /^\$2[aby]\$\d{2}\$/.test(value);
+
+/** Băm mọi mật khẩu còn lưu dạng chữ thường (nhân viên & khách hàng) */
+async function hashPlaintextPasswords(prisma: PrismaClient) {
+  const users = await prisma.user.findMany({
+    where: { password: { not: "" } },
+    select: { id: true, password: true },
+  });
+  let count = 0;
+  for (const u of users.filter((u) => !isHash(u.password))) {
+    await prisma.user.update({
+      where: { id: u.id },
+      data: { password: await bcrypt.hash(u.password, 10) },
+    });
+    count++;
+  }
+
+  const customers = await prisma.customer.findMany({
+    where: { password: { not: null } },
+    select: { id: true, password: true },
+  });
+  for (const c of customers.filter((c) => c.password && !isHash(c.password))) {
+    await prisma.customer.update({
+      where: { id: c.id },
+      data: { password: await bcrypt.hash(c.password!, 10) },
+    });
+    count++;
+  }
+  if (count > 0) console.log(`🔐 Đã băm ${count} mật khẩu dạng chữ thường.`);
+}
+
+/**
+ * Tạo tài khoản Super Admin nếu chưa có. Mật khẩu lấy từ SUPER_ADMIN_PASSWORD,
+ * nếu không có thì sinh ngẫu nhiên và in ra một lần duy nhất.
+ */
+async function seedSuperAdmin(prisma: PrismaClient) {
+  const username = (process.env.SUPER_ADMIN_USERNAME || "admin").toLowerCase();
+  if (await prisma.sysAdmin.findUnique({ where: { username } })) return;
+
+  const password = process.env.SUPER_ADMIN_PASSWORD || randomBytes(9).toString("base64url");
+  await prisma.sysAdmin.create({
+    data: {
+      username,
+      name: "Super Admin",
+      passwordHash: await bcrypt.hash(password, 10),
+    },
+  });
+  console.log(`👤 Đã tạo Super Admin: ${username}`);
+  if (!process.env.SUPER_ADMIN_PASSWORD) {
+    console.log(`   Mật khẩu tạm (chỉ hiện một lần): ${password}`);
+  }
+}
+
 export async function seedSystemData(prisma: PrismaClient) {
   console.log("🌱 Seeding system data (settings, audit logs, notifications)...");
 
@@ -149,6 +204,9 @@ export async function seedSystemData(prisma: PrismaClient) {
       })),
     });
   }
+
+  await seedSuperAdmin(prisma);
+  await hashPlaintextPasswords(prisma);
 
   console.log("✅ System data seeded.");
 }

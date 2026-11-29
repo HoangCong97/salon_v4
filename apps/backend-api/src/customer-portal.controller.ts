@@ -9,7 +9,10 @@ import {
   HttpException,
 } from "@nestjs/common";
 import { prisma } from "@salon/database";
+import { Public } from "./security/auth";
 
+// Trang đặt lịch của khách hàng — không yêu cầu đăng nhập
+@Public()
 @Controller("api/customer-portal")
 export class CustomerPortalController {
   private toVN(d: Date): Date {

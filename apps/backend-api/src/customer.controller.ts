@@ -12,6 +12,7 @@ import {
   HttpException,
 } from "@nestjs/common";
 import { prisma } from "@salon/database";
+import { hashPassword, withoutPassword } from "./security/password";
 import { NotificationGateway } from "./notification.gateway";
 
 @Controller("api/tenants/:tenantId/customers")
@@ -44,7 +45,7 @@ export class CustomerController {
         },
       });
 
-      return customers;
+      return customers.map(withoutPassword);
     } catch (error) {
       throw new HttpException(
         `Failed to fetch customers: ${(error as any).message}`,
@@ -83,7 +84,7 @@ export class CustomerController {
           name: body.name,
           phone: body.phone || null,
           email: body.email || null,
-          password: body.password || null,
+          password: body.password ? await hashPassword(body.password) : null,
           credibilityScore:
             body.credibilityScore !== undefined
               ? Number(body.credibilityScore)
@@ -97,7 +98,7 @@ export class CustomerController {
         { branchId: created.branchId, senderId },
       );
 
-      return created;
+      return withoutPassword(created);
     } catch (error) {
       if (error instanceof HttpException) throw error;
       throw new HttpException(
@@ -147,7 +148,12 @@ export class CustomerController {
           branchId: body.branchId || null,
           phone: body.phone ?? null,
           email: body.email ?? null,
-          password: body.password ?? null,
+          password:
+            body.password === undefined
+              ? undefined
+              : body.password
+                ? await hashPassword(body.password)
+                : null,
           credibilityScore:
             body.credibilityScore !== undefined
               ? Number(body.credibilityScore)
@@ -162,7 +168,7 @@ export class CustomerController {
         { branchId: updated.branchId, senderId },
       );
 
-      return updated;
+      return withoutPassword(updated);
     } catch (error) {
       if (error instanceof HttpException) throw error;
       throw new HttpException(

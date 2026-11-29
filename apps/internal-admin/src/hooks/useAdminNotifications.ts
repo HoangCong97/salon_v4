@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { useWebSocket } from "./useWebSocket";
+import { adminFetch } from "../utils/adminAuth";
 
 export interface AdminNotification {
   id: string;
@@ -27,7 +28,7 @@ export const useAdminNotifications = () => {
 
   const request = useCallback(async (url: string, method = "GET") => {
     try {
-      const res = await fetch(url, { method });
+      const res = await adminFetch(url, { method });
       if (res.ok) setData(await res.json());
     } catch (err) {
       console.error("Failed to load notifications:", err);

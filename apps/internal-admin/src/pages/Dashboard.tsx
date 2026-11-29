@@ -14,6 +14,22 @@ import {
   formatTimeAgo,
 } from "@salon/shared-utils";
 import { useWebSocket } from "../hooks/useWebSocket";
+import { adminFetch } from "../utils/adminAuth";
+
+/** Bước chia trục đẹp (1, 2, 5 × 10^n) */
+const niceStep = (value: number) => {
+  if (value <= 0) return 1_000_000;
+  const exp = Math.pow(10, Math.floor(Math.log10(value)));
+  const f = value / exp;
+  return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 5 ? 5 : 10) * exp;
+};
+
+/** 1.500.000 → "1.5Tr", 800.000 → "800k" */
+const formatShortVND = (value: number) => {
+  if (value >= 1_000_000) return `${+(value / 1_000_000).toFixed(1)}Tr`;
+  if (value >= 1_000) return `${Math.round(value / 1_000)}k`;
+  return `${value}`;
+};
 
 const Dashboard: React.FC = () => {
   // State for database analytics data
@@ -102,7 +118,7 @@ const Dashboard: React.FC = () => {
       [key]: { ...prev[key], loading: true },
     }));
     try {
-      const res = await fetch(endpoint);
+      const res = await adminFetch(endpoint);
       if (res.ok) {
         const data = await res.json();
         setHealth((prev) => ({
@@ -170,7 +186,7 @@ const Dashboard: React.FC = () => {
   // Hoạt động gần đây lấy từ bảng nhật ký hệ thống (sys_audit_logs)
   const fetchRecentActions = async () => {
     try {
-      const res = await fetch(
+      const res = await adminFetch(
         "http://localhost:3000/api/super-admin/audit-logs?limit=8",
       );
       if (!res.ok) return;
@@ -192,7 +208,7 @@ const Dashboard: React.FC = () => {
   const fetchDashboardData = async (showLoading = true) => {
     try {
       if (showLoading) setLoading(true);
-      const statsRes = await fetch(
+      const statsRes = await adminFetch(
         "http://localhost:3000/api/super-admin/dashboard/stats",
       );
 
@@ -293,6 +309,26 @@ const Dashboard: React.FC = () => {
   const premiumPct = Math.round((premiumCount / totalFiltered) * 100);
   const basicPct = Math.round((basicCount / totalFiltered) * 100);
   const freePct = 100 - premiumPct - basicPct; // make sure it sums to 100
+
+  // Biểu đồ MRR: x trải đều 30→470, y từ 150 (0đ) lên 20 (giá trị lớn nhất làm tròn)
+  const mrrHistory: { label: string; revenue: number }[] =
+    data?.stats?.mrrHistory ?? [];
+  const mrrChart = (() => {
+    const rawMax = Math.max(0, ...mrrHistory.map((m) => m.revenue));
+    const step = niceStep(rawMax / 3);
+    const max = step * 3;
+    const toY = (v: number) => 150 - (v / max) * 130;
+    const points = mrrHistory.map((m, i) => ({
+      ...m,
+      x: mrrHistory.length > 1 ? 30 + (i * 440) / (mrrHistory.length - 1) : 250,
+      y: toY(m.revenue),
+    }));
+    return {
+      points,
+      linePath: points.map((p, i) => `${i === 0 ? "M" : "L"} ${p.x} ${p.y}`).join(" "),
+      ticks: [0, 1, 2, 3].map((i) => ({ value: step * i, y: toY(step * i) })),
+    };
+  })();
 
   // KPI Metrics Data
   const stats = [
@@ -480,7 +516,7 @@ const Dashboard: React.FC = () => {
                 fontWeight: 500,
               }}
             >
-              Năm 2026 (Triệu VNĐ)
+              6 tháng gần nhất (hóa đơn đã thanh toán)
             </span>
           </div>
 
@@ -514,201 +550,70 @@ const Dashboard: React.FC = () => {
                 </linearGradient>
               </defs>
 
-              {/* Grid Lines */}
-              <line
-                x1="30"
-                y1="30"
-                x2="470"
-                y2="30"
-                stroke="var(--border-color)"
-                strokeWidth="0.5"
-                strokeDasharray="4"
-              />
-              <line
-                x1="30"
-                y1="70"
-                x2="470"
-                y2="70"
-                stroke="var(--border-color)"
-                strokeWidth="0.5"
-                strokeDasharray="4"
-              />
-              <line
-                x1="30"
-                y1="110"
-                x2="470"
-                y2="110"
-                stroke="var(--border-color)"
-                strokeWidth="0.5"
-                strokeDasharray="4"
-              />
-              <line
-                x1="30"
-                y1="150"
-                x2="470"
-                y2="150"
-                stroke="var(--border-color)"
-                strokeWidth="1"
-              />
+              {/* Lưới ngang + nhãn trục Y */}
+              {mrrChart.ticks.map((tick) => (
+                <g key={tick.value}>
+                  <line
+                    x1="30"
+                    y1={tick.y}
+                    x2="470"
+                    y2={tick.y}
+                    stroke="var(--border-color)"
+                    strokeWidth={tick.value === 0 ? 1 : 0.5}
+                    strokeDasharray={tick.value === 0 ? undefined : "4"}
+                  />
+                  <text
+                    x="24"
+                    y={tick.y + 4}
+                    fill="var(--text-muted)"
+                    fontSize="9"
+                    textAnchor="end"
+                  >
+                    {formatShortVND(tick.value)}
+                  </text>
+                </g>
+              ))}
 
-              {/* Chart Line Path */}
-              <path
-                d="M 30 145 C 100 120, 150 120, 200 100 C 250 80, 300 70, 370 50 C 420 30, 440 25, 470 20"
-                fill="none"
-                stroke="var(--color-primary)"
-                strokeWidth="3"
-                strokeLinecap="round"
-              />
+              {mrrChart.points.length > 0 && (
+                <>
+                  <path
+                    d={`${mrrChart.linePath} L ${mrrChart.points[mrrChart.points.length - 1].x} 150 L 30 150 Z`}
+                    fill="url(#chartGradient)"
+                  />
+                  <path
+                    d={mrrChart.linePath}
+                    fill="none"
+                    stroke="var(--color-primary)"
+                    strokeWidth="3"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </>
+              )}
 
-              {/* Fill Gradient Area under path */}
-              <path
-                d="M 30 145 C 100 120, 150 120, 200 100 C 250 80, 300 70, 370 50 C 420 30, 440 25, 470 20 L 470 150 L 30 150 Z"
-                fill="url(#chartGradient)"
-              />
-
-              {/* Data points */}
-              <circle
-                cx="30"
-                cy="145"
-                r="4"
-                fill="white"
-                stroke="var(--color-primary)"
-                strokeWidth="2.5"
-              />
-              <circle
-                cx="118"
-                cy="123"
-                r="4"
-                fill="white"
-                stroke="var(--color-primary)"
-                strokeWidth="2.5"
-              />
-              <circle
-                cx="206"
-                cy="98"
-                r="4"
-                fill="white"
-                stroke="var(--color-primary)"
-                strokeWidth="2.5"
-              />
-              <circle
-                cx="294"
-                cy="71"
-                r="4"
-                fill="white"
-                stroke="var(--color-primary)"
-                strokeWidth="2.5"
-              />
-              <circle
-                cx="382"
-                cy="46"
-                r="4"
-                fill="white"
-                stroke="var(--color-primary)"
-                strokeWidth="2.5"
-              />
-              <circle
-                cx="470"
-                cy="20"
-                r="4"
-                fill="white"
-                stroke="var(--color-primary)"
-                strokeWidth="2.5"
-              />
-
-              {/* Labels - Placed cleanly inside bounds */}
-              <text
-                x="30"
-                y="172"
-                fill="var(--text-secondary)"
-                fontSize="10"
-                textAnchor="middle"
-              >
-                T1
-              </text>
-              <text
-                x="118"
-                y="172"
-                fill="var(--text-secondary)"
-                fontSize="10"
-                textAnchor="middle"
-              >
-                T2
-              </text>
-              <text
-                x="206"
-                y="172"
-                fill="var(--text-secondary)"
-                fontSize="10"
-                textAnchor="middle"
-              >
-                T3
-              </text>
-              <text
-                x="294"
-                y="172"
-                fill="var(--text-secondary)"
-                fontSize="10"
-                textAnchor="middle"
-              >
-                T4
-              </text>
-              <text
-                x="382"
-                y="172"
-                fill="var(--text-secondary)"
-                fontSize="10"
-                textAnchor="middle"
-              >
-                T5
-              </text>
-              <text
-                x="470"
-                y="172"
-                fill="var(--text-secondary)"
-                fontSize="10"
-                textAnchor="middle"
-              >
-                T6
-              </text>
-
-              {/* Y Axis Values */}
-              <text
-                x="24"
-                y="34"
-                fill="var(--text-muted)"
-                fontSize="9"
-                textAnchor="end"
-              >
-                140Tr
-              </text>
-              <text
-                x="24"
-                y="74"
-                fill="var(--text-muted)"
-                fontSize="9"
-                textAnchor="end"
-              >
-                100Tr
-              </text>
-              <text
-                x="24"
-                y="114"
-                fill="var(--text-muted)"
-                fontSize="9"
-                textAnchor="end"
-              >
-                60Tr
-              </text>
-              <text
-                x="24"
-                y="154"
-                fill="var(--text-muted)"
-                fontSize="9"
-                textAnchor="end"
-              >
-                20Tr
-              </text>
+              {mrrChart.points.map((p) => (
+                <g key={p.label}>
+                  <circle
+                    cx={p.x}
+                    cy={p.y}
+                    r="4"
+                    fill="white"
+                    stroke="var(--color-primary)"
+                    strokeWidth="2.5"
+                  >
+                    <title>{`${p.label}: ${formatCurrencyVND(p.revenue)}`}</title>
+                  </circle>
+                  <text
+                    x={p.x}
+                    y="172"
+                    fill="var(--text-secondary)"
+                    fontSize="10"
+                    textAnchor="middle"
+                  >
+                    {p.label}
+                  </text>
+                </g>
+              ))}
             </svg>
           </div>
         </div>

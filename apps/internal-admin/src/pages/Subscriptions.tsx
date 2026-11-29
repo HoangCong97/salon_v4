@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { formatCurrencyVND } from "@salon/shared-utils";
 import { useWebSocket } from "../hooks/useWebSocket";
+import { adminFetch } from "../utils/adminAuth";
 
 interface PricingPlan {
   id: string;
@@ -66,7 +67,7 @@ const Subscriptions: React.FC = () => {
     try {
       if (showLoading) setLoading(true);
       // Fetch plans
-      const plansRes = await fetch(
+      const plansRes = await adminFetch(
         "http://localhost:3000/api/super-admin/plans",
       );
       const plansData = await plansRes.json();
@@ -81,7 +82,7 @@ const Subscriptions: React.FC = () => {
       setPlans(mappedPlans);
 
       // Fetch invoices
-      const invoicesRes = await fetch(
+      const invoicesRes = await adminFetch(
         "http://localhost:3000/api/super-admin/invoices",
       );
       const invoicesData = await invoicesRes.json();
@@ -111,7 +112,7 @@ const Subscriptions: React.FC = () => {
 
   const approveInvoice = async (id: string) => {
     try {
-      const res = await fetch(
+      const res = await adminFetch(
         `http://localhost:3000/api/super-admin/invoices/${id}/approve`,
         {
           method: "PUT",
@@ -167,7 +168,7 @@ const Subscriptions: React.FC = () => {
     if (!editingPlan) return;
 
     try {
-      const res = await fetch(
+      const res = await adminFetch(
         `http://localhost:3000/api/super-admin/plans/${editingPlan.id}`,
         {
           method: "PUT",

@@ -7,6 +7,7 @@ import { TenantFilters } from "./components/TenantFilters";
 import { TenantTable } from "./components/TenantTable";
 import { TenantDrawer } from "./components/TenantDrawer";
 import { TenantModals } from "./components/TenantModals";
+import { adminFetch } from "../../utils/adminAuth";
 
 const Tenants: React.FC = () => {
   // Database States
@@ -75,7 +76,7 @@ const Tenants: React.FC = () => {
     try {
       setLoading(true);
       // Fetch plans first
-      const plansRes = await fetch(
+      const plansRes = await adminFetch(
         "http://localhost:3000/api/super-admin/plans",
       );
       let loadedPlans: PlanData[] = [];
@@ -85,7 +86,7 @@ const Tenants: React.FC = () => {
       }
 
       // Fetch tenants
-      const tenantsRes = await fetch(
+      const tenantsRes = await adminFetch(
         "http://localhost:3000/api/super-admin/tenants",
       );
       if (tenantsRes.ok) {
@@ -107,7 +108,7 @@ const Tenants: React.FC = () => {
   const fetchTenantInvoices = async (tenantId: string) => {
     try {
       setLoadingInvoices(true);
-      const res = await fetch(
+      const res = await adminFetch(
         `http://localhost:3000/api/super-admin/tenants/${tenantId}/invoices`,
       );
       if (res.ok) {
@@ -183,7 +184,7 @@ const Tenants: React.FC = () => {
     if (!tenant) return;
     const newStatus = tenant.status === "ACTIVE" ? "SUSPENDED" : "ACTIVE";
     try {
-      const res = await fetch(
+      const res = await adminFetch(
         `http://localhost:3000/api/super-admin/tenants/${id}/status`,
         {
           method: "PUT",
@@ -219,7 +220,7 @@ const Tenants: React.FC = () => {
     }
 
     try {
-      const res = await fetch("http://localhost:3000/api/super-admin/tenants", {
+      const res = await adminFetch("http://localhost:3000/api/super-admin/tenants", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -268,7 +269,7 @@ const Tenants: React.FC = () => {
     if (!editingTenant) return;
 
     try {
-      const res = await fetch(
+      const res = await adminFetch(
         `http://localhost:3000/api/super-admin/tenants/${editingTenant.id}`,
         {
           method: "PUT",
@@ -304,7 +305,7 @@ const Tenants: React.FC = () => {
   const handleUpdatePlan = async () => {
     if (!selectedTenant) return;
     try {
-      const res = await fetch(
+      const res = await adminFetch(
         `http://localhost:3000/api/super-admin/tenants/${selectedTenant.id}/plan`,
         {
           method: "PUT",
@@ -333,7 +334,7 @@ const Tenants: React.FC = () => {
   const handleDeleteTenant = async () => {
     if (!tenantToDelete) return;
     try {
-      const res = await fetch(
+      const res = await adminFetch(
         `http://localhost:3000/api/super-admin/tenants/${tenantToDelete.id}`,
         {
           method: "DELETE",

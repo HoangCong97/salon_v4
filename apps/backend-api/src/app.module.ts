@@ -1,11 +1,6 @@
-import {
-  Module,
-  NestModule,
-  MiddlewareConsumer,
-  RequestMethod,
-  HttpStatus,
-  HttpException,
-} from "@nestjs/common";
+import { Module } from "@nestjs/common";
+import { APP_FILTER, APP_GUARD } from "@nestjs/core";
+import { JwtModule } from "@nestjs/jwt";
 import { AppController } from "./app.controller";
 import { AppService } from "./app.service";
 import { SuperAdminController } from "./super-admin.controller";
@@ -27,10 +22,17 @@ import { CustomerPortalController } from "./customer-portal.controller";
 import { DashboardController } from "./dashboard.controller";
 import { NotificationModule } from "./notification.module";
 import { SystemController } from "./system.controller";
-import { Request, Response, NextFunction } from "express";
+import { ReportsController } from "./reports.controller";
+import { AuthGuard } from "./security/auth.guard";
+import { SafeExceptionFilter } from "./security/safe-exception.filter";
+import { getJwtSecret } from "./security/auth";
 
 @Module({
-  imports: [ImportEngineModule, NotificationModule],
+  imports: [
+    JwtModule.register({ global: true, secret: getJwtSecret() }),
+    ImportEngineModule,
+    NotificationModule,
+  ],
   controllers: [
     AppController,
     SuperAdminController,
@@ -50,30 +52,13 @@ import { Request, Response, NextFunction } from "express";
     CustomerPortalController,
     DashboardController,
     SystemController,
+    ReportsController,
   ],
-  providers: [AppService],
+  providers: [
+    AppService,
+    // Mọi route yêu cầu đăng nhập trừ khi gắn @Public(); kiểm tra cả trạng thái tạm ngưng
+    { provide: APP_GUARD, useClass: AuthGuard },
+    { provide: APP_FILTER, useClass: SafeExceptionFilter },
+  ],
 })
-export class AppModule implements NestModule {
-  configure(consumer: MiddlewareConsumer) {
-    consumer
-      .apply((req: Request, res: Response, next: NextFunction) => {
-        const method = req.method;
-        const xUserStatus = req.headers["x-user-status"];
-        const path = req.path;
-
-        // If user is suspended, block any mutations (POST, PUT, DELETE) except login/auth paths
-        if (
-          xUserStatus === "SUSPENDED" &&
-          ["POST", "PUT", "DELETE"].includes(method) &&
-          !path.includes("/api/auth/login")
-        ) {
-          throw new HttpException(
-            "Tài khoản đang bị tạm ngưng, không được phép thực hiện thao tác này.",
-            HttpStatus.FORBIDDEN,
-          );
-        }
-        next();
-      })
-      .forRoutes({ path: "*", method: RequestMethod.ALL });
-  }
-}
+export class AppModule {}

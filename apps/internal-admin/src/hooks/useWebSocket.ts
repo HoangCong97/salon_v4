@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { getAdminToken } from "../utils/adminAuth";
 
 type MessageCallback = (event: string, data: any) => void;
 
@@ -7,7 +8,9 @@ class WebSocketService {
   private ws: WebSocket | null = null;
   private listeners: Set<MessageCallback> = new Set();
   private reconnectTimeout: any = null;
-  private url: string = "ws://localhost:3000";
+  private get url() {
+    return `ws://localhost:3000?token=${encodeURIComponent(getAdminToken() || "")}`;
+  }
 
   private constructor() {
     this.connect();
@@ -27,7 +30,7 @@ class WebSocketService {
       } catch (e) {}
     }
 
-    console.log("Connecting to WebSocket:", this.url);
+    console.log("Connecting to WebSocket...");
     this.ws = new WebSocket(this.url);
 
     this.ws.onopen = () => {
@@ -51,7 +54,9 @@ class WebSocketService {
       }
     };
 
-    this.ws.onclose = () => {
+    this.ws.onclose = (event) => {
+      // 4401: token không hợp lệ — không thử lại
+      if (event.code === 4401) return;
       console.log("WebSocket connection closed. Retrying in 5 seconds...");
       this.scheduleReconnect();
     };

@@ -1,6 +1,7 @@
 import { Request } from "express";
 import { prisma, Prisma } from "@salon/database";
 import { NotificationGateway } from "./notification.gateway";
+import { clientIp } from "./security/login-rate-limit";
 
 export type AuditStatus = "SUCCESS" | "FAILED" | "WARN";
 
@@ -19,11 +20,8 @@ export async function writeAuditLog(entry: {
 }) {
   try {
     const req = entry.req;
-    const forwarded = req?.headers["x-forwarded-for"];
-    const ip =
-      (Array.isArray(forwarded) ? forwarded[0] : forwarded?.split(",")[0]) ||
-      req?.socket?.remoteAddress ||
-      null;
+    // Không đọc X-Forwarded-For trực tiếp (client tự đặt được); sau proxy thì bật "trust proxy"
+    const ip = req ? clientIp(req) : null;
 
     await prisma.auditLog.create({
       data: {
@@ -31,7 +29,7 @@ export async function writeAuditLog(entry: {
         role: entry.role,
         action: entry.action,
         path: req ? `${req.method} ${req.originalUrl}` : "INTERNAL",
-        ip: ip?.replace(/^::ffff:/, "") ?? null,
+        ip,
         status: entry.status ?? "SUCCESS",
         tenantId: entry.tenantId ?? null,
         payload: (entry.payload ?? undefined) as Prisma.InputJsonValue | undefined,

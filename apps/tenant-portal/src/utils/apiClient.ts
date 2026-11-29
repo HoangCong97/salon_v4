@@ -8,6 +8,8 @@
  * - Hỗ trợ GET, POST, PUT, DELETE
  */
 
+import { authFetch } from "./authToken";
+
 const getApiBase = () => {
   const host = typeof window !== "undefined" && window.location.hostname ? window.location.hostname : "localhost";
   return `http://${host}:3000/api`;
@@ -53,7 +55,7 @@ export async function apiClient<T = any>(
     ...(options?.headers as Record<string, string>),
   };
 
-  const res = await fetch(`${getApiBase()}${endpoint}`, {
+  const res = await authFetch(`${getApiBase()}${endpoint}`, {
     ...options,
     headers,
   });

@@ -121,6 +121,30 @@ export class SuperAdminController {
             ) / 10
           : null;
 
+      // Doanh thu SaaS 6 tháng gần nhất (hóa đơn đã thanh toán, theo tháng duyệt)
+      const historyStart = new Date(now.getFullYear(), now.getMonth() - 5, 1);
+      const paidInvoices = await prisma.saasInvoice.findMany({
+        where: {
+          paymentStatus: "PAID",
+          deletedAt: null,
+          updatedAt: { gte: historyStart },
+        },
+        select: { amount: true, updatedAt: true },
+      });
+      const mrrHistory = Array.from({ length: 6 }, (_, i) => {
+        const d = new Date(now.getFullYear(), now.getMonth() - 5 + i, 1);
+        return {
+          month: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`,
+          label: `T${d.getMonth() + 1}`,
+          revenue: 0,
+        };
+      });
+      for (const inv of paidInvoices) {
+        const key = `${inv.updatedAt.getFullYear()}-${String(inv.updatedAt.getMonth() + 1).padStart(2, "0")}`;
+        const bucket = mrrHistory.find((m) => m.month === key);
+        if (bucket) bucket.revenue += Number(inv.amount);
+      }
+
       // Thời gian backend chạy liên tục kể từ lần khởi động gần nhất
       const uptimeSeconds = Math.floor(process.uptime());
       const days = Math.floor(uptimeSeconds / 86400);
@@ -136,6 +160,7 @@ export class SuperAdminController {
       return {
         mrr,
         mrrGrowth,
+        mrrHistory,
         thisMonthRevenue,
         lastMonthRevenue,
         startedAt: new Date(Date.now() - uptimeSeconds * 1000).toISOString(),
@@ -477,7 +502,7 @@ export class SuperAdminController {
         id: updated.id,
         name: updated.name,
         status: updated.status,
-      });
+      }, updated.id);
 
       const suspended = updated.status === "SUSPENDED";
       await this.audit(
@@ -551,7 +576,7 @@ export class SuperAdminController {
         id: updated.id,
         name: updated.name,
         planCode: updated.plan ? updated.plan.code : "FREE",
-      });
+      }, updated.id);
 
       await this.audit(
         req,
@@ -676,7 +701,7 @@ export class SuperAdminController {
         date: updated.createdAt.toISOString(),
         status: updated.paymentStatus,
         paymentMethod: updated.paymentMethod || "Chuyển khoản ngân hàng",
-      });
+      }, updated.tenantId);
 
       const planName = updated.plan ? updated.plan.name : "Free";
       await this.audit(
