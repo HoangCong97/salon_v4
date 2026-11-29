@@ -12,7 +12,13 @@ import {
   HttpStatus,
 } from "@nestjs/common";
 import { prisma } from "@salon/database";
+import {
+  INVOICE_ITEM_TYPES,
+  INVOICE_PAYMENT_METHODS,
+  INVOICE_PAYMENT_STATUSES,
+} from "@salon/shared-types";
 import { NotificationGateway } from "./notification.gateway";
+import { assertInList } from "./prisma-errors";
 
 @Controller("api/tenants/:tenantId/branches/:branchId/invoices")
 export class InvoiceController {
@@ -114,6 +120,9 @@ export class InvoiceController {
         );
       }
 
+      assertInList(paymentMethod, INVOICE_PAYMENT_METHODS, "Phương thức thanh toán");
+      assertInList(paymentStatus, INVOICE_PAYMENT_STATUSES, "Trạng thái thanh toán");
+
       // Calculate totals
       let totalPrice = 0;
       const invoiceItemsData: Array<{
@@ -129,6 +138,7 @@ export class InvoiceController {
       }> = [];
 
       for (const item of items) {
+        assertInList(item.itemType, INVOICE_ITEM_TYPES, "Loại mặt hàng");
         const itemTotal = item.price * item.quantity;
         const itemDiscount = item.discountAmount || 0;
         const itemFinal = itemTotal - itemDiscount;
@@ -336,6 +346,7 @@ export class InvoiceController {
       }> = [];
 
       for (const item of items) {
+        assertInList(item.itemType, INVOICE_ITEM_TYPES, "Loại mặt hàng");
         const itemTotal = item.price * item.quantity;
         const itemDiscount = item.discountAmount || 0;
         const itemFinal = Math.max(0, itemTotal - itemDiscount);

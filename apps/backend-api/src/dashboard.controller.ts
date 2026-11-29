@@ -540,8 +540,8 @@ export class DashboardController {
       // 6. Aggregate Payment Methods (from last 7 days invoices)
       const paymentMethodTotals: Record<string, number> = {
         CASH: 0,
-        CREDIT: 0,
-        TRANSFER: 0,
+        BANK_TRANSFER: 0,
+        CARD: 0,
       };
       let totalRevenue7Days = 0;
       for (const inv of invoicesLast7Days) {

@@ -1,6 +1,10 @@
 import React, { useEffect } from "react";
 import { createPortal } from "react-dom";
 import { X, Clock, User, ShieldCheck } from "lucide-react";
+import {
+  INVOICE_PAYMENT_METHOD_LABELS,
+  InvoicePaymentMethod,
+} from "@salon/shared-types";
 import { DailyRevenueItem } from "../types";
 import { formatNumber, formatVND } from "../utils";
 
@@ -112,11 +116,9 @@ export function DailyInvoiceModal({ day, onClose }: DailyInvoiceModalProps) {
                           {inv.paymentStatus === "PAID" ? "Đã thu" : inv.paymentStatus}
                         </span>
                         <span className="px-2.5 py-0.5 text-xs font-bold text-slate-700 bg-slate-100 border border-slate-300 rounded-full">
-                          {inv.paymentMethod === "CASH"
-                            ? "Tiền mặt"
-                            : inv.paymentMethod === "TRANSFER"
-                              ? "Chuyển khoản"
-                              : "Quẹt thẻ"}
+                          {INVOICE_PAYMENT_METHOD_LABELS[
+                            inv.paymentMethod as InvoicePaymentMethod
+                          ] ?? inv.paymentMethod}
                         </span>
                       </div>
                     </div>

@@ -11,8 +11,9 @@ import {
   HttpException,
 } from "@nestjs/common";
 import { prisma } from "@salon/database";
+import { USER_STATUSES } from "@salon/shared-types";
 import { hashPassword } from "./security/password";
-import { isUniqueViolation } from "./prisma-errors";
+import { assertInList, isUniqueViolation } from "./prisma-errors";
 import { deleteOldFile } from "./file-utils";
 import { NotificationGateway } from "./notification.gateway";
 
@@ -503,6 +504,12 @@ export class StaffController {
         );
       }
 
+      const status = assertInList(
+        body.status || "ACTIVE",
+        USER_STATUSES,
+        "Trạng thái nhân viên",
+      );
+
       const password = await hashPassword(body.password);
 
       // Create user
@@ -517,7 +524,7 @@ export class StaffController {
           sex: body.sex || null,
           baseSalary: body.baseSalary || 0,
           roleId: body.roleId || null,
-          status: body.status || "ACTIVE",
+          status,
           note: body.note || null,
           avatar: body.avatar || null,
         },
@@ -667,6 +674,12 @@ export class StaffController {
         }
       }
 
+      const status = assertInList(
+        body.status ?? "ACTIVE",
+        USER_STATUSES,
+        "Trạng thái nhân viên",
+      );
+
       // Prepare updates
       const updateData: any = {
         name: body.name,
@@ -676,7 +689,7 @@ export class StaffController {
         sex: body.sex ?? null,
         baseSalary: body.baseSalary ?? 0,
         roleId: body.roleId ?? null,
-        status: body.status ?? "ACTIVE",
+        status,
         note: body.note ?? null,
         updatedAt: new Date(),
       };

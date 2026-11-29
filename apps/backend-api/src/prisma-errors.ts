@@ -1,3 +1,4 @@
+import { HttpException, HttpStatus } from "@nestjs/common";
 import { Prisma } from "@salon/database";
 
 /**
@@ -17,6 +18,32 @@ export function isUniqueViolation(error: unknown, column?: string): boolean {
   return Array.isArray(target)
     ? target.includes(column)
     : typeof target === "string" && target.includes(column);
+}
+
+/**
+ * Lỗi vi phạm ràng buộc CHECK ở tầng Postgres (Prisma P2004 hoặc mã Postgres 23514).
+ */
+export function isCheckViolation(error: unknown): boolean {
+  if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2004") {
+    return true;
+  }
+  const msg = error instanceof Error ? error.message : String(error ?? "");
+  return msg.includes("23514") || msg.includes("violates check constraint");
+}
+
+/** Kiểm tra giá trị chuỗi nằm trong danh sách cho phép; sai thì ném 400 Bad Request */
+export function assertInList<T extends string>(
+  value: string,
+  allowed: readonly T[],
+  fieldLabel: string,
+): T {
+  if (!allowed.includes(value as T)) {
+    throw new HttpException(
+      `${fieldLabel} không hợp lệ: "${value}"`,
+      HttpStatus.BAD_REQUEST,
+    );
+  }
+  return value as T;
 }
 
 /** Chuẩn hóa SĐT nhập vào: bỏ khoảng trắng thừa, chuỗi rỗng → null */

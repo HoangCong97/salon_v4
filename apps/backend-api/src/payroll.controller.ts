@@ -11,6 +11,12 @@ import {
   HttpException,
 } from "@nestjs/common";
 import { prisma } from "@salon/database";
+import {
+  ATTENDANCE_WORK_STATUSES,
+  PAYROLL_STATUSES,
+  SALARY_ADVANCE_STATUSES,
+} from "@salon/shared-types";
+import { assertInList } from "./prisma-errors";
 
 @Controller("api/tenants/:tenantId/payrolls")
 export class PayrollController {
@@ -258,6 +264,10 @@ export class PayrollController {
         );
       }
 
+      for (const p of payrolls) {
+        assertInList(p.status, PAYROLL_STATUSES, "Trạng thái bảng lương");
+      }
+
       const updatePromises = payrolls.map((p) => {
         const finalSalary =
           Number(p.baseSalary) +
@@ -285,6 +295,7 @@ export class PayrollController {
       const updated = await Promise.all(updatePromises);
       return { success: true, updatedCount: updated.length };
     } catch (error) {
+      if (error instanceof HttpException) throw error;
       throw new HttpException(
         `Failed to bulk update payrolls: ${(error as any).message}`,
         HttpStatus.INTERNAL_SERVER_ERROR,
@@ -342,7 +353,11 @@ export class PayrollController {
 
       const finalSalary =
         baseSalary + allowance + commissionAmount + tipAmount - deductionAmount;
-      const status = body.status || existing.status;
+      const status = assertInList(
+        body.status || existing.status,
+        PAYROLL_STATUSES,
+        "Trạng thái bảng lương",
+      );
       const paidAt =
         status === "PAID"
           ? existing.status === "PAID"
@@ -444,6 +459,12 @@ export class PayrollController {
         );
       }
 
+      const normalizedStatus = assertInList(
+        status || "PENDING",
+        SALARY_ADVANCE_STATUSES,
+        "Trạng thái ứng lương",
+      );
+
       const advance = await prisma.salaryAdvance.create({
         data: {
           tenantId,
@@ -451,7 +472,7 @@ export class PayrollController {
           staffId,
           advanceDate: new Date(advanceDate),
           amount,
-          status: status || "PENDING",
+          status: normalizedStatus,
           note: note || null,
         },
         include: {
@@ -506,11 +527,17 @@ export class PayrollController {
         );
       }
 
+      const normalizedStatus = assertInList(
+        body.status || existing.status,
+        SALARY_ADVANCE_STATUSES,
+        "Trạng thái ứng lương",
+      );
+
       const updated = await prisma.salaryAdvance.update({
         where: { id },
         data: {
           amount: body.amount !== undefined ? body.amount : existing.amount,
-          status: body.status || existing.status,
+          status: normalizedStatus,
           note: body.note !== undefined ? body.note : existing.note,
           advanceDate: body.advanceDate
             ? new Date(body.advanceDate)
@@ -655,6 +682,8 @@ export class PayrollController {
           HttpStatus.BAD_REQUEST,
         );
       }
+
+      assertInList(workStatus, ATTENDANCE_WORK_STATUSES, "Trạng thái chấm công");
 
       const dateObj = new Date(workDate);
 

@@ -13,6 +13,10 @@ import {
   DollarSign,
 } from "lucide-react";
 import { formatCurrencyVND } from "@salon/shared-utils";
+import {
+  SAAS_PAYMENT_METHOD_LABELS,
+  SaasPaymentMethod,
+} from "@salon/shared-types";
 import { useWebSocket } from "../hooks/useWebSocket";
 import { adminFetch } from "../utils/adminAuth";
 
@@ -32,8 +36,13 @@ interface BillingInvoice {
   amount: number;
   date: string;
   status: "PAID" | "PENDING" | "OVERDUE";
-  paymentMethod: string;
+  paymentMethod: string | null;
 }
+
+const formatPaymentMethod = (method: string | null) =>
+  method
+    ? (SAAS_PAYMENT_METHOD_LABELS[method as SaasPaymentMethod] ?? method)
+    : "Chưa xác định";
 
 const Subscriptions: React.FC = () => {
   // Database states
@@ -436,7 +445,7 @@ const Subscriptions: React.FC = () => {
                           color: "var(--text-secondary)",
                         }}
                       >
-                        {inv.paymentMethod}
+                        {formatPaymentMethod(inv.paymentMethod)}
                       </div>
                     </td>
                     <td>{new Date(inv.date).toLocaleDateString("vi-VN")}</td>
@@ -913,7 +922,7 @@ const Subscriptions: React.FC = () => {
                 <span style={{ color: "var(--text-secondary)" }}>
                   Cổng thanh toán:
                 </span>
-                <span>{viewingInvoice.paymentMethod}</span>
+                <span>{formatPaymentMethod(viewingInvoice.paymentMethod)}</span>
               </div>
               <div
                 style={{

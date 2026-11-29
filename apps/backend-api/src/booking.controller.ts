@@ -12,7 +12,9 @@ import {
   HttpException,
 } from "@nestjs/common";
 import { prisma } from "@salon/database";
+import { BOOKING_DETAIL_STATUSES, BOOKING_SOURCES } from "@salon/shared-types";
 import { NotificationGateway } from "./notification.gateway";
+import { assertInList } from "./prisma-errors";
 
 /**
  * BookingController — API for Appointments page
@@ -197,6 +199,15 @@ export class BookingController {
       );
       const bookingEnd = new Date(latestEnd);
 
+      const normalizedSource = assertInList(
+        source || "WALK_IN",
+        BOOKING_SOURCES,
+        "Nguồn đặt lịch",
+      );
+      for (const d of details) {
+        assertInList(d.status || "PENDING", BOOKING_DETAIL_STATUSES, "Trạng thái dịch vụ");
+      }
+
       const booking = await prisma.booking.create({
         data: {
           tenantId,
@@ -207,7 +218,7 @@ export class BookingController {
           startTime: bookingStart,
           endTime: bookingEnd,
           status: "PENDING",
-          source: source || "WALK_IN",
+          source: normalizedSource,
           note: note || null,
           bookingDetails: {
             create: details.map((d) => ({
@@ -372,9 +383,14 @@ export class BookingController {
     @Body() body: { status: string },
   ) {
     try {
+      const status = assertInList(
+        body.status,
+        BOOKING_DETAIL_STATUSES,
+        "Trạng thái lịch hẹn",
+      );
       const detail = await prisma.bookingDetail.update({
         where: { id: detailId },
-        data: { status: body.status },
+        data: { status },
         include: {
           booking: { select: { tenantId: true, branchId: true } },
         },

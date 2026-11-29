@@ -1,5 +1,6 @@
 import { Injectable } from "@nestjs/common";
 import { prisma } from "@salon/database";
+import { USER_STATUSES } from "@salon/shared-types";
 import { hashPassword } from "../../security/password";
 import { isUniqueViolation } from "../../prisma-errors";
 import { BaseImportStrategy } from "./base-import.strategy";
@@ -22,6 +23,19 @@ export class StaffImportStrategy extends BaseImportStrategy {
       const baseSalary = this.cleanNumber(row.baseSalary, -1);
       if (baseSalary < 0) {
         errors.push("Lương cơ bản phải là số dương hoặc bằng 0.");
+      }
+    }
+
+    if (
+      row.status !== undefined &&
+      row.status !== null &&
+      this.cleanString(row.status) !== ""
+    ) {
+      const normalizedStatus = this.cleanString(row.status).toUpperCase();
+      if (!USER_STATUSES.includes(normalizedStatus as (typeof USER_STATUSES)[number])) {
+        errors.push(
+          `Trạng thái "${row.status}" không hợp lệ (cho phép: ${USER_STATUSES.join(", ")}).`,
+        );
       }
     }
 
@@ -78,7 +92,7 @@ export class StaffImportStrategy extends BaseImportStrategy {
         const baseSalary = this.cleanNumber(row.baseSalary, 0);
         const note = this.cleanString(row.note) || null;
         const avatar = this.cleanString(row.avatar) || null;
-        const status = this.cleanString(row.status) || "ACTIVE";
+        const status = (this.cleanString(row.status) || "ACTIVE").toUpperCase();
 
         // 2. Resolve Role
         let roleId = row.roleId || null;

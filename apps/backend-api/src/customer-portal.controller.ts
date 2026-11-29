@@ -607,7 +607,8 @@ export class CustomerPortalController {
     @Query("tenantId") tenantId: string,
   ) {
     try {
-      if (!phone || !tenantId) {
+      const trimmedPhone = (phone || "").trim();
+      if (!trimmedPhone || !tenantId) {
         throw new HttpException(
           "Phone and tenantId are required",
           HttpStatus.BAD_REQUEST,
@@ -616,7 +617,7 @@ export class CustomerPortalController {
 
       // 1. Fetch customer
       const customer = await prisma.customer.findFirst({
-        where: { phone, tenantId, deletedAt: null },
+        where: { phone: trimmedPhone, tenantId, deletedAt: null },
         include: {
           points: {
             where: { deletedAt: null },

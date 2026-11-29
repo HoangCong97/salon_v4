@@ -66,10 +66,9 @@ export class ReportsController {
         }),
       ]);
 
-      // Gộp các mã cũ (TRANSFER) với BANK_TRANSFER
       const methodTotals = new Map<string, { amount: number; count: number }>();
       for (const row of byMethod) {
-        const method = row.paymentMethod === "TRANSFER" ? "BANK_TRANSFER" : row.paymentMethod;
+        const method = row.paymentMethod;
         const current = methodTotals.get(method) ?? { amount: 0, count: 0 };
         current.amount += Number(row._sum.finalAmount ?? 0);
         current.count += row._count;

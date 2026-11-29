@@ -11,7 +11,9 @@ import {
   HttpException,
 } from "@nestjs/common";
 import { prisma } from "@salon/database";
+import { TENANT_STATUSES } from "@salon/shared-types";
 import { Request } from "express";
+import { assertInList } from "./prisma-errors";
 import { NotificationGateway } from "./notification.gateway";
 import { createNotification, writeAuditLog, AuditStatus } from "./system-log";
 
@@ -473,10 +475,15 @@ export class SuperAdminController {
     @Req() req: Request,
   ) {
     try {
+      const status = assertInList(
+        body.status,
+        TENANT_STATUSES,
+        "Trạng thái salon",
+      );
       const updated = await prisma.tenant.update({
         where: { id },
         data: {
-          status: body.status,
+          status,
           updatedAt: new Date(),
         },
         include: {
@@ -523,6 +530,7 @@ export class SuperAdminController {
         createdAt: updated.createdAt.toISOString(),
       };
     } catch (error) {
+      if (error instanceof HttpException) throw error;
       throw new HttpException(
         `Failed to toggle tenant status: ${(error as any).message}`,
         HttpStatus.INTERNAL_SERVER_ERROR,
@@ -627,7 +635,7 @@ export class SuperAdminController {
         amount: Number(inv.amount),
         date: inv.createdAt.toISOString(),
         status: inv.paymentStatus,
-        paymentMethod: inv.paymentMethod || "Chưa xác định",
+        paymentMethod: inv.paymentMethod ?? null,
       }));
     } catch (error) {
       throw new HttpException(
@@ -690,7 +698,7 @@ export class SuperAdminController {
         amount: Number(updated.amount),
         date: updated.createdAt.toISOString(),
         status: updated.paymentStatus,
-        paymentMethod: updated.paymentMethod || "Chuyển khoản ngân hàng",
+        paymentMethod: updated.paymentMethod ?? null,
       }, updated.tenantId);
 
       const planName = updated.plan ? updated.plan.name : "Free";
@@ -722,9 +730,10 @@ export class SuperAdminController {
         amount: Number(updated.amount),
         date: updated.createdAt.toISOString(),
         status: updated.paymentStatus,
-        paymentMethod: updated.paymentMethod || "Chưa xác định",
+        paymentMethod: updated.paymentMethod ?? null,
       };
     } catch (error) {
+      if (error instanceof HttpException) throw error;
       throw new HttpException(
         `Failed to approve invoice: ${(error as any).message}`,
         HttpStatus.INTERNAL_SERVER_ERROR,
@@ -835,7 +844,7 @@ export class SuperAdminController {
         amount: Number(inv.amount),
         date: inv.createdAt.toISOString(),
         status: inv.paymentStatus,
-        paymentMethod: inv.paymentMethod || "Chưa xác định",
+        paymentMethod: inv.paymentMethod ?? null,
       }));
     } catch (error) {
       throw new HttpException(

@@ -129,7 +129,7 @@ export const DailyInvoicesModal: React.FC<DailyInvoicesModalProps> = ({
         cashier: {
           name: inv.cashierName || "Thu ngân",
         },
-        paymentMethod: (inv.paymentMethod === "BANK_TRANSFER" || inv.paymentMethod === "TRANSFER"
+        paymentMethod: (inv.paymentMethod === "BANK_TRANSFER"
           ? "BANK_TRANSFER"
           : "CASH") as "CASH" | "BANK_TRANSFER",
         orderSource: "WALK_IN",

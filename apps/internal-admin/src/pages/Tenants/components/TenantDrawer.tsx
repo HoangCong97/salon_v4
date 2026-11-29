@@ -15,6 +15,10 @@ import {
   Trash2,
 } from "lucide-react";
 import { formatDateVN, formatCurrencyVND } from "@salon/shared-utils";
+import {
+  SAAS_PAYMENT_METHOD_LABELS,
+  SaasPaymentMethod,
+} from "@salon/shared-types";
 import { TenantData } from "../types";
 
 interface TenantDrawerProps {
@@ -612,7 +616,13 @@ export const TenantDrawer: React.FC<TenantDrawerProps> = ({
                       }}
                     >
                       <span>Ngày: {formatDateVN(inv.date, false)}</span>
-                      <span>{inv.paymentMethod}</span>
+                      <span>
+                        {inv.paymentMethod
+                          ? (SAAS_PAYMENT_METHOD_LABELS[
+                              inv.paymentMethod as SaasPaymentMethod
+                            ] ?? inv.paymentMethod)
+                          : "Chưa xác định"}
+                      </span>
                     </div>
                   </div>
                 ))

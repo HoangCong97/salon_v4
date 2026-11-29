@@ -42,6 +42,7 @@ model SaasInvoice {
   plan          SaasPlan? @relation(fields: [planId], references: [id], onDelete: SetNull)
 
   @@index([tenantId, createdAt])
+  // CHECK (payment_method, payment_status): viết tay trong migration 20261129122030_normalize_status_and_check_constraints
   @@map("saas_invoices")
 }
 
@@ -99,6 +100,7 @@ model Tenant {
   saasInvoices        SaasInvoice[]
   notifications       Notification[]
 
+  // CHECK (status, plan_status): viết tay trong migration 20261129122030_normalize_status_and_check_constraints
   @@map("tenants")
 }
 
@@ -116,6 +118,7 @@ model AuditLog {
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
 
   @@index([createdAt])
+  // CHECK (status): viết tay trong migration 20261129122030_normalize_status_and_check_constraints
   @@map("sys_audit_logs")
 }
 
@@ -293,6 +296,7 @@ model User {
   @@index([roleId])
   // Duy nhất (tenant_id, login_id) cho bản ghi chưa xóa: partial index "users_tenant_login_active_key"
   // viết tay trong migration 20261129120145_unique_login_and_customer_phone (Prisma 5 chưa khai báo được)
+  // CHECK (status, login_id): viết tay trong migration 20261129122030_normalize_status_and_check_constraints
   @@map("users")
 }
 
@@ -542,6 +546,7 @@ model Booking {
 
   @@index([tenantId, branchId, startTime])
   @@index([customerId])
+  // CHECK (status, source): viết tay trong migration 20261129122030_normalize_status_and_check_constraints
   @@map("bookings")
 }
 
@@ -564,6 +569,7 @@ model BookingDetail {
   @@index([bookingId])
   @@index([staffId])
   @@index([serviceId])
+  // CHECK (status): viết tay trong migration 20261129122030_normalize_status_and_check_constraints
   @@map("booking_details")
 }
 
@@ -621,6 +627,7 @@ model Invoice {
   @@index([customerId])
   @@index([bookingId])
   @@index([staffId])
+  // CHECK (payment_method, status, payment_status): viết tay trong migration 20261129122030_normalize_status_and_check_constraints
   @@map("invoices")
 }
 
@@ -645,6 +652,7 @@ model InvoiceItem {
 
   @@index([invoiceId])
   @@index([staffId])
+  // CHECK (item_type): viết tay trong migration 20261129122030_normalize_status_and_check_constraints
   @@map("invoice_items")
 }
 
@@ -748,6 +756,7 @@ model EmployeeAttendance {
 
   @@index([tenantId, branchId, workDate])
   @@index([staffId])
+  // CHECK (work_status): viết tay trong migration 20261129122030_normalize_status_and_check_constraints
   @@map("employee_attendances")
 }
 
@@ -790,6 +799,7 @@ model SalaryAdvance {
 
   @@index([tenantId, branchId, advanceDate])
   @@index([staffId])
+  // CHECK (status): viết tay trong migration 20261129122030_normalize_status_and_check_constraints
   @@map("salary_advances")
 }
 
@@ -817,6 +827,7 @@ model EmployeeMonthlyPayroll {
 
   @@index([tenantId, salaryPeriod])
   @@index([staffId])
+  // CHECK (status): viết tay trong migration 20261129122030_normalize_status_and_check_constraints
   @@map("employee_monthly_payrolls")
 }
 
@@ -884,8 +895,8 @@ model RevenueExpenditure {
   tenantId               String    @map("tenant_id") @db.Uuid
   branchId               String?   @map("branch_id") @db.Uuid
   transactionDate        DateTime  @map("transaction_date") @db.Date
-  revenueExpenditureType String    @map("revenue_expenditure_type") @db.VarChar(50) // 'income', 'expenditure'
-  paymentType            String?   @map("payment_type") @db.VarChar(50) // 'cash', 'credit', 'transfer'
+  revenueExpenditureType String    @map("revenue_expenditure_type") @db.VarChar(50) // 'INCOME' | 'EXPENDITURE'
+  paymentType            String?   @map("payment_type") @db.VarChar(50) // 'CASH' | 'BANK_TRANSFER' | 'CARD'
   category               String?   @db.VarChar(100) // 'rent', 'electricity', 'salary', 'inventory', 'marketing', 'other'
   amount                 Decimal   @default(0) @db.Decimal(15, 0)
   description            String?
@@ -896,6 +907,7 @@ model RevenueExpenditure {
   tenant Tenant  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   branch Branch? @relation(fields: [branchId], references: [id], onDelete: SetNull)
 
+  // CHECK (revenue_expenditure_type, payment_type): viết tay trong migration 20261129122030_normalize_status_and_check_constraints
   @@map("revenue_expenditures")
 }
 

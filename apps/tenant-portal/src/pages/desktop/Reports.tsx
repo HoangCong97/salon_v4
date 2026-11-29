@@ -24,7 +24,6 @@ interface ReportSummary {
 const METHOD_LABELS: Record<string, { label: string; color: string }> = {
   BANK_TRANSFER: { label: "Chuyển khoản (Ví điện tử/Ngân hàng)", color: "var(--color-primary)" },
   CARD: { label: "Quẹt thẻ POS (Credit/Debit)", color: "var(--color-info)" },
-  CREDIT: { label: "Quẹt thẻ POS (Credit/Debit)", color: "var(--color-info)" },
   CASH: { label: "Tiền mặt (Két thu ngân)", color: "var(--color-success)" },
 };
 

@@ -1,6 +1,6 @@
 # Kế hoạch cải thiện Database (salon_v4)
 
-> Trạng thái: **Đang thực hiện** — xong GĐ 0, 1, 2, 3 · Ngày khảo sát: 29/11/2026 · Nguồn số liệu: DB local `salon_v4_local`, schema `packages/database/prisma/schema.prisma`.
+> Trạng thái: **Đang thực hiện** — xong GĐ 0, 1, 2, 3, 4 · Ngày khảo sát: 29/11/2026 · Nguồn số liệu: DB local `salon_v4_local`, schema `packages/database/prisma/schema.prisma`.
 
 > **Bối cảnh môi trường (cập nhật 29/11/2026):** Supabase cũ của dự án **đã hỏng và không dùng nữa**. Mọi việc trong kế hoạch này làm trên **Postgres local** (`salon_v4_local`) — đây là DB làm việc duy nhất hiện tại. Sau này sẽ tạo **Supabase mới** và dựng schema từ chuỗi migration (xem "Khi kết nối Supabase mới" ở cuối file).
 
@@ -285,6 +285,30 @@ model Invoice {
 
 **Kiểm chứng:** truy vấn `GROUP BY` từng cột sau migration chỉ còn giá trị hợp lệ; thử ghi giá trị sai qua API → lỗi 400/CHECK.
 **Hoàn tác:** `DROP CONSTRAINT`; với `UPDATE` dữ liệu — giữ bảng ánh xạ cũ → mới trong migration để đảo ngược nếu cần.
+
+### ✅ Kết quả thực hiện (29/11/2026)
+
+- **Backup trước khi đổi:** `D:/WorkSpace/web-project/db-backups/salon_v4_local_20261129_1920_before_gd4.dump` (687.822 bytes).
+- **Quyết định nghiệp vụ đã chốt:**
+  - `booking_details.status`: giữ `'DONE'` (khớp UI lịch hẹn), `bookings.status` giữ `'COMPLETED'`; khóa riêng 2 cột với đủ các trạng thái đang dùng (`IN_PROGRESS`, `NO_SHOW`…).
+  - `saas_invoices.payment_method`: chuẩn hóa chuỗi tự do → `('BANK_TRANSFER', 'VNPAY', 'MOMO', 'CASH')` (nullable); `internal-admin` map sang nhãn tiếng Việt.
+  - `users.sex`: giữ nguyên `Nam`/`Nữ` (chỉ hiển thị), không đổi dữ liệu và không gắn `CHECK`.
+  - `revenue_expenditures`: chuẩn hóa chữ hoa (`INCOME`/`EXPENDITURE`, `CASH`/`BANK_TRANSFER`/`CARD`) và gắn `CHECK`.
+  - Bổ sung từ rà soát GĐ 3: thêm `CHECK ("login_id" = '' OR "login_id" = lower(btrim("login_id")))` trên `users` và `.trim()` SĐT ở `CustomerPortalController.getCustomerProfile`.
+- **Migration** `packages/database/prisma/migrations/20261129122030_normalize_status_and_check_constraints/migration.sql`:
+  - Chuẩn hóa dữ liệu: `invoices.payment_method` (`TRANSFER` → `BANK_TRANSFER`, 1 dòng), `revenue_expenditures` (31 dòng chữ thường → chữ hoa/`BANK_TRANSFER`), `saas_invoices.payment_method` (4 dòng chuỗi tiếng Việt → mã chuẩn).
+  - Thêm **19 ràng buộc `CHECK`** trên 12 bảng (`invoices`, `invoice_items`, `bookings`, `booking_details`, `saas_invoices`, `tenants`, `users`, `salary_advances`, `employee_monthly_payrolls`, `employee_attendances`, `sys_audit_logs`, `revenue_expenditures`).
+  - `schema.prisma` thêm comment trỏ về migration GĐ 4; `seed.ts` cập nhật dùng mã chuẩn; `migrate diff` rỗng (không drift).
+- **Hằng số dùng chung & Code đi kèm:**
+  - `@salon/shared-types` (`packages/shared-types/src/constants.ts`): xuất toàn bộ danh sách mã chuẩn + `INVOICE_PAYMENT_METHOD_LABELS`, `SAAS_PAYMENT_METHOD_LABELS`, đã build `dist/`.
+  - Backend (`prisma-errors.ts` thêm `assertInList`, `isCheckViolation`): kiểm tra input trả `400` ở `invoice.controller.ts`, `booking.controller.ts`, `payroll.controller.ts`, `staff.controller.ts`, `staff-import.strategy.ts`, `super-admin.controller.ts`; bỏ gộp tay `TRANSFER` ở `reports.controller.ts`, sửa `paymentMethodTotals` ở `dashboard.controller.ts`, chuẩn hóa `BANK_TRANSFER` ở `tenant-subscription.controller.ts`.
+  - Frontend: sửa lỗi hiển thị `"BANK_TRANSFER"` thành `"Quẹt thẻ"` trong `DailyInvoiceModal.tsx`, bỏ `CREDIT` ở `Reports.tsx`, bỏ `TRANSFER` ở mobile `DailyInvoicesModal.tsx`, map nhãn ở `Subscriptions.tsx` và `TenantDrawer.tsx`.
+- **Kiểm chứng:**
+  - DB local: `GROUP BY` các cột sau migration sạch 100%; thử `UPDATE` giá trị sai trong transaction (`ROLLBACK`) → Postgres chặn bằng lỗi `23514` (`CHECK`); đủ 19 `CHECK` constraint.
+  - Dựng thử từ DB trống (`salon_v4_verify_gd4`): `prisma migrate deploy` áp toàn bộ 4 migration sạch, `migrate diff` rỗng, khớp 19 `CHECK` constraint, đã xóa DB tạm.
+  - Typecheck 3 app (`backend-api`, `tenant-portal`, `internal-admin`) + `nest build` đạt.
+  - API thật trên cổng tạm `3099` (8/8 đạt, đã tắt tiến trình tạm): `reports/summary` & `dashboard-stats` → 200 (chỉ còn `CASH`/`BANK_TRANSFER`), các payload trạng thái/payment sai → `400`, `customer-portal/customers/profile` SĐT có khoảng trắng → `200`, thiếu token → `401`.
+- **Sẵn sàng sang GĐ 5.**
 
 ---
 

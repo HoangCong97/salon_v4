@@ -172,7 +172,7 @@ export class TenantSubscriptionController {
           tenantId,
           planId: plan.id,
           amount: plan.price,
-          paymentMethod: "Chuyển khoản ngân hàng",
+          paymentMethod: "BANK_TRANSFER",
           paymentStatus: "PENDING",
           invoiceNumber,
         },

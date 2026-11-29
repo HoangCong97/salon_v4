@@ -55,6 +55,7 @@ pnpm --filter backend-api exec nest build      # backend chạy từ dist/
   - DB triển khai (Supabase mới khi có) chỉ dùng `npx prisma migrate deploy`.
   - Script tắt: `pnpm --filter @salon/database db:migrate | db:deploy | db:status | db:seed:system`.
 - Ràng buộc duy nhất có điều kiện (partial unique index, Prisma 5 chưa khai báo được) **viết tay trong `migration.sql`** và ghi comment ở model — hiện có `users (tenant_id, login_id)` và `customers (tenant_id, phone)`, chỉ áp cho bản ghi chưa xóa. Prisma không coi chúng là lệch. Không thêm `@@unique` trùng. Ở backend bắt lỗi trùng bằng `isUniqueViolation(error, "<cột>")` (`src/prisma-errors.ts`) → trả `409`.
+- Ràng buộc `CHECK` cho các cột trạng thái/phương thức thanh toán và `users.login_id` cũng **viết tay trong `migration.sql`** (Prisma 5 không khai báo được, không gây drift). Danh sách giá trị hợp lệ và nhãn hiển thị dùng chung đặt tại `@salon/shared-types` (`packages/shared-types/src/constants.ts`); sửa file này xong nhớ chạy `pnpm --filter @salon/shared-types build`. Ở backend kiểm tra input trước khi ghi bằng `assertInList(...)` (`src/prisma-errors.ts`) → trả `400`.
 - Default của cột mảng `Decimal[]`: viết bằng `dbgenerated("<dạng Postgres lưu>")`, không dùng `@default([])` — Postgres tự viết lại biểu thức nên Prisma sẽ báo lệch mãi (xem `services.additionalPrices`).
 - Backup local trước khi đổi cấu trúc: `pg_dump` (PostgreSQL 18, `C:/Program Files/PostgreSQL/18/bin`) ra `D:/WorkSpace/web-project/db-backups/` (ngoài repo).
 - Seed:
