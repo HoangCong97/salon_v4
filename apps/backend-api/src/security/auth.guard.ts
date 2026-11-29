@@ -8,7 +8,12 @@ import {
 import { Reflector } from "@nestjs/core";
 import { JwtService } from "@nestjs/jwt";
 import { Request } from "express";
-import { AuthPayload, IS_PUBLIC, extractBearerToken } from "./auth";
+import {
+  ALLOW_WHEN_TENANT_SUSPENDED,
+  AuthPayload,
+  IS_PUBLIC,
+  extractBearerToken,
+} from "./auth";
 import { getTenantAccessStatus } from "./tenant-status";
 
 const MUTATION_METHODS = ["POST", "PUT", "PATCH", "DELETE"];
@@ -69,7 +74,11 @@ export class AuthGuard implements CanActivate {
     }
 
     if (MUTATION_METHODS.includes(req.method)) {
-      if (tenantStatus === "SUSPENDED") {
+      const allowWhenSuspended = this.reflector.getAllAndOverride<boolean>(
+        ALLOW_WHEN_TENANT_SUSPENDED,
+        [context.getHandler(), context.getClass()],
+      );
+      if (tenantStatus === "SUSPENDED" && !allowWhenSuspended) {
         throw new ForbiddenException(
           "Salon đang bị tạm ngưng, chỉ được xem dữ liệu. Vui lòng liên hệ bộ phận hỗ trợ.",
         );

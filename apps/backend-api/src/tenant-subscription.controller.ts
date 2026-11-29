@@ -14,6 +14,7 @@ import * as path from "path";
 import { NotificationGateway } from "./notification.gateway";
 import { createNotification, writeAuditLog } from "./system-log";
 import { deleteOldFile } from "./file-utils";
+import { AllowWhenTenantSuspended } from "./security/auth";
 
 const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
 
@@ -134,6 +135,8 @@ export class TenantSubscriptionController {
   }
 
   // 3. CREATE PENDING PURCHASE INVOICE FOR A PACKAGE
+  // Salon bị tạm ngưng vẫn được gửi yêu cầu mua / gia hạn gói để được mở lại
+  @AllowWhenTenantSuspended()
   @Post(":tenantId/buy-plan")
   async buyPlan(
     @Param("tenantId") tenantId: string,

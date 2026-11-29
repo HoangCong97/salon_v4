@@ -14,6 +14,14 @@ export interface AuthPayload {
 export const IS_PUBLIC = "isPublic";
 export const Public = () => SetMetadata(IS_PUBLIC, true);
 
+/**
+ * Cho phép thao tác ghi khi salon đang bị tạm ngưng (chế độ chỉ xem).
+ * Chỉ dùng cho việc salon cần làm để được mở lại, ví dụ gửi yêu cầu mua / gia hạn gói.
+ */
+export const ALLOW_WHEN_TENANT_SUSPENDED = "allowWhenTenantSuspended";
+export const AllowWhenTenantSuspended = () =>
+  SetMetadata(ALLOW_WHEN_TENANT_SUSPENDED, true);
+
 let devSecret: string | null = null;
 
 /**
