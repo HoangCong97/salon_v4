@@ -8,6 +8,7 @@ import { TenantTable } from "./components/TenantTable";
 import { TenantDrawer } from "./components/TenantDrawer";
 import { TenantModals } from "./components/TenantModals";
 import { API_BASE, adminFetch } from "../../utils/adminAuth";
+import { useWebSocket } from "../../hooks/useWebSocket";
 
 const Tenants: React.FC = () => {
   // Database States
@@ -105,6 +106,17 @@ const Tenants: React.FC = () => {
   useEffect(() => {
     fetchData();
   }, []);
+
+  // Trạng thái salon đổi từ nơi khác (vd. duyệt hóa đơn tự kích hoạt lại salon) → cập nhật tại chỗ
+  useWebSocket((event, data) => {
+    if (event !== "tenant.status-updated" || !data?.id) return;
+    setTenants((prev) =>
+      prev.map((t) => (t.id === data.id ? { ...t, status: data.status } : t)),
+    );
+    setSelectedTenant((prev) =>
+      prev && prev.id === data.id ? { ...prev, status: data.status } : prev,
+    );
+  });
 
   // Fetch invoices for the selected tenant when Tab shifts to invoices
   const fetchTenantInvoices = async (tenantId: string) => {

@@ -789,6 +789,9 @@ export class SuperAdminController {
       });
 
       // Automatically activate or renew the tenant's SaaS plan upon invoice approval
+      // Salon đang bị tạm ngưng thì mở lại luôn khi thanh toán gói được duyệt
+      const reactivated =
+        !!updated.planId && updated.tenant.status === "SUSPENDED";
       if (updated.planId && updated.tenantId) {
         const planStartedAt = new Date();
         const planExpiresAt = new Date();
@@ -801,9 +804,25 @@ export class SuperAdminController {
             planStatus: "ACTIVE",
             planStartedAt,
             planExpiresAt,
+            ...(reactivated ? { status: "ACTIVE" } : {}),
             updatedAt: new Date(),
           },
         });
+      }
+
+      if (reactivated) {
+        invalidateTenantStatus(updated.tenantId);
+        this.notificationGateway.broadcast("tenant.status-updated", {
+          id: updated.tenantId,
+          name: updated.tenant.name,
+          status: "ACTIVE",
+        }, updated.tenantId);
+        await this.audit(
+          req,
+          `Kích hoạt lại salon "${updated.tenant.name}" sau khi duyệt hóa đơn ${updated.invoiceNumber}`,
+          { tenantId: updated.tenantId, invoiceId: updated.invoiceNumber, status: "ACTIVE" },
+          updated.tenantId,
+        );
       }
 
       // Emit WebSocket event
@@ -833,7 +852,9 @@ export class SuperAdminController {
       await createNotification(this.notificationGateway, {
         tenantId: updated.tenantId,
         type: "invoice.approved",
-        message: `Thanh toán hóa đơn ${updated.invoiceNumber} đã được duyệt. Gói ${planName} đã được kích hoạt.`,
+        message: reactivated
+          ? `Thanh toán hóa đơn ${updated.invoiceNumber} đã được duyệt. ${planName} đã được kích hoạt và salon đã hoạt động trở lại.`
+          : `Thanh toán hóa đơn ${updated.invoiceNumber} đã được duyệt. ${planName} đã được kích hoạt.`,
       });
       await createNotification(this.notificationGateway, {
         type: "invoice.approved",
