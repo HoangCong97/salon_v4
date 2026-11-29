@@ -75,12 +75,18 @@ Tài liệu này quy định các tiêu chuẩn thiết kế cơ sở dữ liệ
 
 ### 7. Quy Trình Chạy Migration An Toàn (Prisma Migrate)
 
-1. Khi thay đổi schema:
+Dự án dùng `prisma migrate` từ migration nền `0_init` (`packages/database/prisma/migrations/`). Không dùng `prisma db push`.
+
+0. Backup DB local bằng `pg_dump` trước khi đổi cấu trúc.
+1. Khi thay đổi schema — tạo migration nhưng **chưa áp**, đọc file SQL trước:
    ```bash
-   pnpm --filter @salon/database exec prisma migrate dev --name <ten_thay_doi_ngan_gon>
+   pnpm --filter @salon/database exec prisma migrate dev --create-only --name <ten_thay_doi_ngan_gon>
    ```
-2. Sinh lại Prisma Client để các ứng dụng nhận diện kiểu dữ liệu mới:
+   Có `DROP` / đổi kiểu / có thể mất dữ liệu → xác nhận với người phụ trách trước.
+2. Áp lên DB local (tự sinh lại Prisma Client):
    ```bash
-   pnpm --filter @salon/database exec prisma generate
+   pnpm --filter @salon/database exec prisma migrate dev
    ```
-3. **Cấm**: Tuyệt đối không chỉnh sửa thủ công các file migration đã commit vào git hoặc đã áp dụng trên cơ sở dữ liệu production.
+3. DB triển khai chỉ dùng `prisma migrate deploy`; không bao giờ `migrate dev`/`migrate reset` trên đó.
+4. Nếu `migrate dev` báo drift và đòi reset → **không đồng ý** (reset xóa sạch dữ liệu); tìm nguyên nhân lệch bằng `prisma migrate diff`.
+5. **Cấm**: Tuyệt đối không chỉnh sửa thủ công các file migration đã commit vào git hoặc đã áp dụng trên cơ sở dữ liệu production.

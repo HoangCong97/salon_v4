@@ -13,8 +13,12 @@
   "scripts": {
     "build": "prisma generate && tsc",
     "db:generate": "prisma generate",
+    "db:migrate": "prisma migrate dev",
+    "db:deploy": "prisma migrate deploy",
+    "db:status": "prisma migrate status",
     "db:push": "prisma db push",
     "db:seed": "prisma db seed",
+    "db:seed:system": "tsx prisma/seed-system-data.ts",
     "lint": "echo \"No lint script for database\""
   },
   "prisma": {

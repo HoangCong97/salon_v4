@@ -45,9 +45,15 @@ pnpm --filter backend-api exec nest build      # backend chạy từ dist/
   export DATABASE_URL="postgresql://postgres:1@localhost:5432/salon_v4_local"
   export DIRECT_DATABASE_URL="$DATABASE_URL"
   ```
-- Dự án hiện dùng **`prisma db push`**, chưa có thư mục migrations (kế hoạch chuyển sang `prisma migrate`: `docs/db-refactor-plan.md`). Trước khi push, xem trước SQL:
-  `npx prisma migrate diff --from-url "$DATABASE_URL" --to-schema-datamodel prisma/schema.prisma --script`
-  Chỉ push khi diff là thêm bảng/cột; có DROP/đổi kiểu thì hỏi người dùng. DB local hiện khớp hoàn toàn schema (diff rỗng) — có dòng lạ là có thay đổi thật.
+- Schema được quản lý bằng **`prisma migrate`** (thư mục `packages/database/prisma/migrations/`, migration nền `0_init`). **Không dùng `db push` nữa** — nó đổi DB mà không để lại migration, làm lệch lịch sử. Quy trình đổi schema (chạy trong `packages/database`):
+  1. Backup DB local (xem dưới).
+  2. Sửa `schema.prisma` → `npx prisma migrate dev --create-only --name <ten_ngan>` → **đọc file `migration.sql` vừa sinh**; có `DROP`/đổi kiểu/mất dữ liệu thì hỏi người dùng trước.
+  3. `npx prisma migrate dev` để áp lên DB local (tự generate client; nhớ dừng backend trước — mục 6).
+  4. Commit cả `schema.prisma` lẫn thư mục migration mới. Không sửa migration đã commit.
+  - Nếu `migrate dev` đòi **reset** (báo drift) → **dừng lại, không đồng ý**: reset xóa sạch dữ liệu local. Tìm nguyên nhân lệch (`npx prisma migrate diff --from-url "$DATABASE_URL" --to-schema-datamodel prisma/schema.prisma --script`).
+  - `--create-only` luôn tạo file kể cả khi không có gì đổi ("This is an empty migration") — xóa file rỗng đó.
+  - DB triển khai (Supabase mới khi có) chỉ dùng `npx prisma migrate deploy`.
+  - Script tắt: `pnpm --filter @salon/database db:migrate | db:deploy | db:status | db:seed:system`.
 - Default của cột mảng `Decimal[]`: viết bằng `dbgenerated("<dạng Postgres lưu>")`, không dùng `@default([])` — Postgres tự viết lại biểu thức nên Prisma sẽ báo lệch mãi (xem `services.additionalPrices`).
 - Backup local trước khi đổi cấu trúc: `pg_dump` (PostgreSQL 18, `C:/Program Files/PostgreSQL/18/bin`) ra `D:/WorkSpace/web-project/db-backups/` (ngoài repo).
 - Seed:
@@ -114,7 +120,7 @@ Quy ước **thực tế** (làm theo code xung quanh):
 ## 8. Trước khi báo hoàn thành
 
 - [ ] Typecheck đạt cho mọi app bị ảnh hưởng (và build lại `shared-utils` nếu có sửa).
-- [ ] Đổi schema: đã xem `migrate diff`, push lên **DB local**, generate client, cập nhật seed nếu cần.
+- [ ] Đổi schema: đã backup, tạo migration bằng `migrate dev`, đọc `migration.sql`, áp lên **DB local**, commit thư mục migration, cập nhật seed nếu cần.
 - [ ] Backend: đã `nest build`, chạy lại và gọi thử endpoint thật (kể cả trường hợp 401/403/400).
 - [ ] UI: đã chụp màn hình kiểm tra; có đủ trạng thái tải/rỗng/lỗi; không còn số liệu viết cứng.
 - [ ] Không làm yếu cơ chế bảo mật ở mục 4; không lộ `password`/secret trong response hay log.
@@ -124,7 +130,7 @@ Quy ước **thực tế** (làm theo code xung quanh):
 
 `GEMINI.md`, `.cursorrules`, `.agents/AI_CONTEXT.md`, `.agents/rules/*.md`, `.agents/skills/*` vẫn có ích về nghiệp vụ (xoay tua thợ, phân quyền động, đồng bộ realtime) nhưng có các điểm **không khớp code**:
 - Kiến trúc `src/modules/<feature>/controller|service|repository|dto`, `class-validator`, `ConfigService`, `Logger` thay `console.log` → là **định hướng**, code hiện tại chưa theo. Áp dụng cho module lớn viết mới nếu người dùng đồng ý; sửa nhỏ thì theo code xung quanh.
-- `prisma migrate dev` → thực tế dùng `db push` (mục 3).
+- `prisma migrate dev` → **đã đúng** từ khi có migration nền `0_init` (mục 3); riêng lệnh `prisma migrate dev --name` trong tài liệu cũ nên thêm bước backup và đọc `migration.sql` trước khi áp.
 - Đường dẫn `c:/Workspace/salon_v4` và tên `@salon/backend-api`, `@salon/tenant-portal` → sai; dùng bảng ở mục 1.
 - Biến `VITE_API_BASE_URL` không được dùng; frontend tự ghép `http://<hostname>:3000/api`.
 - Nhắc tới CodeGraph MCP (`codegraph_explore`) chỉ áp dụng khi MCP đó có sẵn trong phiên.

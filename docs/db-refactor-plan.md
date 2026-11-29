@@ -105,6 +105,15 @@ Sửa schema.prisma
 **Hoàn tác:** xóa thư mục `prisma/migrations` và bảng `_prisma_migrations` — dữ liệu nghiệp vụ không bị ảnh hưởng.
 **Lưu ý:** `prisma migrate dev` có thể đòi **reset** DB khi phát hiện lệch → reset sẽ **xóa sạch dữ liệu local**. Nếu gặp: dừng lại, backup (GĐ 0), tìm nguyên nhân lệch thay vì đồng ý reset. Trên DB triển khai chỉ dùng `migrate deploy`.
 
+### ✅ Kết quả thực hiện (29/11/2026)
+
+- **Migration nền** `prisma/migrations/0_init/migration.sql` (952 dòng): 40 bảng, 6 index/unique, 84 khóa ngoại; kèm `migration_lock.toml` (`provider = "postgresql"`).
+- **Dựng thử từ đầu** trên DB trống `salon_v4_verify` bằng `migrate deploy` → thành công; so sánh với schema: **rỗng**; so sánh với DB local: **rỗng** (cấu trúc giống hệt). Đã xóa DB tạm. → Supabase mới sẽ dựng được bằng đúng lệnh này.
+- **DB local** đánh dấu `0_init` đã áp (`migrate resolve --applied`) — không chạy lại SQL, dữ liệu nguyên vẹn (vẫn 2.043 hóa đơn). `migrate status`: "Database schema is up to date!". Thử `migrate dev --create-only` → chỉ sinh migration rỗng (không có lệch) → đã xóa.
+- **Script mới** trong `packages/database/package.json`: `db:migrate`, `db:deploy`, `db:status`, `db:seed:system`.
+- **Tài liệu**: cập nhật quy trình ở `CLAUDE.md` (mục 3, 8, 9) và `.agents/rules/database_rule.md` (mục 7).
+- **Sẵn sàng sang GĐ 2** — từ đây mọi thay đổi schema đi qua `migrate dev` và có file migration trong git.
+
 ---
 
 ## GĐ 2 — Thêm index
