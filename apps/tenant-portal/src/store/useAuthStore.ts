@@ -44,6 +44,8 @@ export interface SubscriptionData {
   planStartedAt: string | null;
   planExpiresAt: string | null;
   planStatus: string;
+  /** Trạng thái salon: SUSPENDED = bị Super Admin tạm ngưng (chỉ xem) */
+  tenantStatus?: string;
   maxBranches: number;
   maxStaff: number;
   currentBranchesCount: number;
@@ -534,8 +536,11 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   hasPermission: (permission) => {
     const user = get().user;
     if (!user) return false;
-    // Suspended users can ONLY view (read-only), so any non-view permission is blocked
-    if (user.status === "SUSPENDED" && !permission.endsWith(".view")) {
+    // Nhân viên hoặc cả salon bị tạm ngưng: chỉ được xem (backend cũng chặn thao tác ghi)
+    const readOnly =
+      user.status === "SUSPENDED" ||
+      get().subscription?.tenantStatus === "SUSPENDED";
+    if (readOnly && !permission.endsWith(".view")) {
       return false;
     }
     if (user.role === "ADMIN") return true;

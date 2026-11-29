@@ -4,6 +4,7 @@ import Sidebar from "../components/desktop/Sidebar";
 import Topbar from "../components/desktop/Topbar";
 import { PricingModal } from "../pages/desktop/Dashboard/components/PricingModal";
 import { useAuthStore } from "../store/useAuthStore";
+import SuspendedBanner from "../components/SuspendedBanner";
 
 export default function DesktopLayout() {
   const [collapsed, setCollapsed] = useState(true);
@@ -44,6 +45,7 @@ export default function DesktopLayout() {
       >
         {/* Topbar Controls */}
         <Topbar />
+        <SuspendedBanner />
 
         {/* Scrollable Content Container */}
         <div

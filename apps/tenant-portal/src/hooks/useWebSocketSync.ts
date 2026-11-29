@@ -23,6 +23,13 @@ export const useWebSocketSync = () => {
     const isOtherUser = data?.senderId && data.senderId !== currentUser?.id;
 
     switch (event) {
+      // Super Admin tạm ngưng / kích hoạt lại salon → tải lại trạng thái để bật/tắt chế độ chỉ xem
+      case "tenant.status-updated":
+        if (data?.id === currentTenantId) {
+          useAuthStore.getState().fetchSubscription();
+        }
+        break;
+
       case "notifications.updated":
         queryClient.invalidateQueries({
           queryKey: queryKeys.notifications.all(currentTenantId),

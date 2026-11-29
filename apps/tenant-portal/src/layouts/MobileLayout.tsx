@@ -2,6 +2,7 @@ import React from "react";
 import { Outlet, useLocation } from "react-router-dom";
 import Header from "../components/mobile/Header";
 import BottomNav from "../components/mobile/BottomNav";
+import SuspendedBanner from "../components/SuspendedBanner";
 
 export default function MobileLayout() {
   const location = useLocation();
@@ -25,6 +26,7 @@ export default function MobileLayout() {
     <div className="mobile-layout-root" onContextMenu={handleContextMenu}>
       {/* Fixed top Header (Flex item, flex-shrink: 0, covers Safe Area Top) */}
       <Header />
+      <SuspendedBanner />
 
       {/* Main App Content Area (Flex: 1, scrollable, trapped momentum scroll) */}
       <main
