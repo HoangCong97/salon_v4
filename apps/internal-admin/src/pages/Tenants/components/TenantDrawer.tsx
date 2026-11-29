@@ -1,33 +1,27 @@
-import React from "react";
+import React, { useEffect } from "react";
 import { createPortal } from "react-dom";
 import {
   X,
   Clock,
-  User,
-  Calendar,
-  MapPin,
-  Activity,
-  Layers,
   Sparkles,
   Edit,
   Lock,
   Unlock,
   Trash2,
+  Receipt,
 } from "lucide-react";
 import { formatDateVN, formatCurrencyVND } from "@salon/shared-utils";
-import {
-  SAAS_PAYMENT_METHOD_LABELS,
-  SaasPaymentMethod,
-} from "@salon/shared-types";
-import { TenantData } from "../types";
+import { SAAS_PAYMENT_METHOD_LABELS, SaasPaymentMethod } from "@salon/shared-types";
+import { TenantData, TenantInvoice, getInitials, planDaysLeft } from "../types";
 import { OwnerAccountCard } from "./OwnerAccountCard";
+import { CopyButton, EmptyState, SkeletonBox } from "../../../components/ui/StateViews";
 
 interface TenantDrawerProps {
   selectedTenant: TenantData | null;
   onClose: () => void;
   drawerTab: "general" | "invoices";
   setDrawerTab: (tab: "general" | "invoices") => void;
-  tenantInvoices: any[];
+  tenantInvoices: TenantInvoice[];
   loadingInvoices: boolean;
   getPlanDetails: (planCode: string) => {
     name: string;
@@ -41,6 +35,13 @@ interface TenantDrawerProps {
   onToggleStatus: (id: string) => void;
   onConfirmDelete: (tenant: TenantData) => void;
 }
+
+const INVOICE_BADGE: Record<string, { label: string; cls: string }> = {
+  PAID: { label: "Đã thanh toán", cls: "badge-success" },
+  PENDING: { label: "Chờ xử lý", cls: "badge-warning" },
+  CANCELLED: { label: "Đã từ chối", cls: "badge-danger" },
+  OVERDUE: { label: "Quá hạn", cls: "badge-danger" },
+};
 
 export const TenantDrawer: React.FC<TenantDrawerProps> = ({
   selectedTenant,
@@ -56,755 +57,436 @@ export const TenantDrawer: React.FC<TenantDrawerProps> = ({
   onToggleStatus,
   onConfirmDelete,
 }) => {
+  useEffect(() => {
+    if (!selectedTenant) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [selectedTenant, onClose]);
+
   if (!selectedTenant) return null;
+
+  const planInfo = getPlanDetails(selectedTenant.plan);
+  const daysLeft = planDaysLeft(selectedTenant);
+  const isExpired = selectedTenant.planStatus === "EXPIRED" || (daysLeft !== null && daysLeft <= 0);
+  const isExpiringSoon = !isExpired && daysLeft !== null && daysLeft <= 7;
+
+  const statusMeta =
+    selectedTenant.status === "ACTIVE"
+      ? { label: "Đang hoạt động", cls: "badge-success", dot: "var(--color-success)" }
+      : selectedTenant.status === "SUSPENDED"
+        ? { label: "Tạm khóa", cls: "badge-danger", dot: "var(--color-danger)" }
+        : { label: "Chờ duyệt", cls: "badge-warning", dot: "var(--color-warning)" };
+
+  const shortId = `${selectedTenant.id.slice(0, 8)}…${selectedTenant.id.slice(-4)}`;
 
   return createPortal(
     <>
-      {/* Backdrop Click Dismiss */}
-      <div
-        onClick={onClose}
-        style={{
-          position: "fixed",
-          top: 0,
-          left: 0,
-          width: "100vw",
-          height: "100vh",
-          backgroundColor: "rgba(15, 23, 42, 0.15)",
-          backdropFilter: "blur(4px)",
-          zIndex: 90,
-        }}
-      />
-      <div
-        style={{
-          position: "fixed",
-          top: 0,
-          right: 0,
-          width: "480px",
-          maxWidth: "100%",
-          height: "100vh",
-          maxHeight: "100vh",
-          boxSizing: "border-box",
-          backgroundColor: "white",
-          borderLeft: "1px solid var(--border-color)",
-          boxShadow: "-10px 0 30px -5px rgba(0, 0, 0, 0.08)",
-          zIndex: 100,
-          padding: "24px 20px",
-          display: "flex",
-          flexDirection: "column",
-          animation: "fadeIn 0.25s cubic-bezier(0.16, 1, 0.3, 1) forwards",
-        }}
-      >
-        {/* Drawer Header */}
-        <div
-          style={{
-            flex: "0 0 auto",
-            display: "flex",
-            justifyContent: "space-between",
-            alignItems: "flex-start",
-            borderBottom: "1px solid var(--border-color)",
-            paddingBottom: "16px",
-            marginBottom: "16px",
-          }}
-        >
-          <div>
-            <span
-              style={{
-                fontSize: "11px",
-                fontWeight: 600,
-                color: "var(--color-primary)",
-                textTransform: "uppercase",
-                letterSpacing: "1px",
-              }}
-            >
-              Thông Tin Chi Tiết
-            </span>
-            <h2
-              style={{
-                fontSize: "18px",
-                fontWeight: 700,
-                color: "var(--text-primary)",
-                marginTop: "4px",
-              }}
-            >
-              {selectedTenant.name}
-            </h2>
-          </div>
-          <button
-            onClick={onClose}
-            style={{
-              background: "var(--bg-app)",
-              border: "none",
-              cursor: "pointer",
-              padding: "8px",
-              borderRadius: "50%",
-              color: "var(--text-secondary)",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-            }}
-          >
-            <X size={16} />
-          </button>
-        </div>
+      <div className="admin-drawer-backdrop" onClick={onClose} />
 
-        {/* Tab Navigation System */}
+      <aside className="admin-drawer-panel" aria-label="Chi tiết salon">
+        {/* Header */}
         <div
           style={{
-            flex: "0 0 auto",
-            display: "flex",
+            padding: "16px 20px 14px",
             borderBottom: "1px solid var(--border-color)",
-            marginBottom: "18px",
-          }}
-        >
-          <button
-            onClick={() => setDrawerTab("general")}
-            style={{
-              flex: 1,
-              padding: "8px 0 12px 0",
-              border: "none",
-              background: "none",
-              cursor: "pointer",
-              fontWeight: 600,
-              fontSize: "13px",
-              color:
-                drawerTab === "general"
-                  ? "var(--color-primary)"
-                  : "var(--text-secondary)",
-              borderBottom:
-                drawerTab === "general"
-                  ? "2px solid var(--color-primary)"
-                  : "2px solid transparent",
-              transition: "all 0.15s ease",
-            }}
-          >
-            Thông tin chung
-          </button>
-          <button
-            onClick={() => setDrawerTab("invoices")}
-            style={{
-              flex: 1,
-              padding: "8px 0 12px 0",
-              border: "none",
-              background: "none",
-              cursor: "pointer",
-              fontWeight: 600,
-              fontSize: "13px",
-              color:
-                drawerTab === "invoices"
-                  ? "var(--color-primary)"
-                  : "var(--text-secondary)",
-              borderBottom:
-                drawerTab === "invoices"
-                  ? "2px solid var(--color-primary)"
-                  : "2px solid transparent",
-              transition: "all 0.15s ease",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              gap: "6px",
-            }}
-          >
-            <Clock size={14} />
-            Lịch sử mua gói
-          </button>
-        </div>
-
-        {/* Drawer Body Scrollable Content */}
-        <div
-          style={{
-            flex: "1 1 auto",
-            overflowY: "auto",
             display: "flex",
             flexDirection: "column",
-            gap: "20px",
-            paddingRight: "4px",
+            gap: "12px",
+            flexShrink: 0,
+          }}
+        >
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "10px" }}>
+            <div style={{ display: "flex", alignItems: "center", gap: "12px", minWidth: 0 }}>
+              <div
+                style={{
+                  width: "40px",
+                  height: "40px",
+                  borderRadius: "10px",
+                  backgroundColor: "var(--color-primary-light)",
+                  border: "1px solid var(--border-focus)",
+                  color: "var(--color-primary)",
+                  fontWeight: 700,
+                  fontSize: "14px",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  flexShrink: 0,
+                }}
+              >
+                {getInitials(selectedTenant.name)}
+              </div>
+
+              <div style={{ minWidth: 0 }}>
+                <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+                  <h2
+                    style={{
+                      fontSize: "16px",
+                      fontWeight: 700,
+                      color: "var(--text-primary)",
+                      margin: 0,
+                      lineHeight: 1.3,
+                    }}
+                  >
+                    {selectedTenant.name}
+                  </h2>
+                  <span
+                    className={`badge ${statusMeta.cls}`}
+                    style={{ fontSize: "11px", padding: "2px 8px", gap: "5px" }}
+                  >
+                    <span
+                      style={{
+                        width: "6px",
+                        height: "6px",
+                        borderRadius: "50%",
+                        backgroundColor: statusMeta.dot,
+                      }}
+                    />
+                    {statusMeta.label}
+                  </span>
+                </div>
+                <div style={{ fontSize: "12px", color: "var(--text-muted)", marginTop: "3px" }}>
+                  {selectedTenant.phone} · Tham gia {formatDateVN(selectedTenant.createdAt, false)}
+                </div>
+              </div>
+            </div>
+
+            <div style={{ display: "flex", alignItems: "center", gap: "4px", flexShrink: 0 }}>
+              <button
+                type="button"
+                className="admin-icon-btn"
+                onClick={() => onOpenEditModal(selectedTenant)}
+                title="Chỉnh sửa thông tin salon"
+                aria-label="Chỉnh sửa thông tin salon"
+              >
+                <Edit size={16} />
+              </button>
+              <button
+                type="button"
+                className="admin-icon-btn"
+                onClick={onClose}
+                title="Đóng"
+                aria-label="Đóng"
+              >
+                <X size={18} />
+              </button>
+            </div>
+          </div>
+
+          {/* Segmented Tabs */}
+          <div className="admin-segmented">
+            <button
+              type="button"
+              className={`admin-segmented-btn ${drawerTab === "general" ? "active" : ""}`}
+              onClick={() => setDrawerTab("general")}
+            >
+              Thông tin chung
+            </button>
+            <button
+              type="button"
+              className={`admin-segmented-btn ${drawerTab === "invoices" ? "active" : ""}`}
+              onClick={() => setDrawerTab("invoices")}
+            >
+              <Clock size={13} />
+              Lịch sử mua gói
+            </button>
+          </div>
+        </div>
+
+        {/* Scrollable Body */}
+        <div
+          style={{
+            flex: 1,
+            overflowY: "auto",
+            padding: "16px 20px",
+            display: "flex",
+            flexDirection: "column",
+            gap: "18px",
           }}
         >
           {drawerTab === "general" ? (
             <>
-              {/* Core Information Section */}
-              <div
-                style={{
-                  display: "flex",
-                  flexDirection: "column",
-                  gap: "14px",
-                }}
-              >
-                <h3
-                  style={{
-                    fontSize: "12px",
-                    fontWeight: 600,
-                    color: "var(--text-secondary)",
-                    textTransform: "uppercase",
-                    letterSpacing: "0.5px",
-                  }}
-                >
-                  Thông tin liên lạc
-                </h3>
-
-                <div
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    gap: "12px",
-                    fontSize: "13px",
-                  }}
-                >
-                  <User size={15} style={{ color: "var(--text-muted)" }} />
-                  <div>
-                    <div
-                      style={{
-                        color: "var(--text-muted)",
-                        fontSize: "10px",
-                      }}
-                    >
-                      Chủ sở hữu
-                    </div>
-                    <div
-                      style={{
-                        fontWeight: 600,
-                        color: "var(--text-primary)",
-                        fontSize: "13px",
-                      }}
-                    >
-                      {selectedTenant.owner}
-                    </div>
-                  </div>
-                </div>
-
-                <div
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    gap: "12px",
-                    fontSize: "13px",
-                  }}
-                >
-                  <Calendar size={15} style={{ color: "var(--text-muted)" }} />
-                  <div>
-                    <div
-                      style={{
-                        color: "var(--text-muted)",
-                        fontSize: "10px",
-                      }}
-                    >
-                      Ngày tham gia hệ thống
-                    </div>
-                    <div
-                      style={{
-                        fontWeight: 600,
-                        color: "var(--text-primary)",
-                      }}
-                    >
-                      {formatDateVN(selectedTenant.createdAt)}
-                    </div>
-                  </div>
-                </div>
-
-                {selectedTenant.address && (
-                  <div
+              {/* 3-Column Metric Strip: Plan, Expiry, Branches */}
+              <div className="admin-metric-strip">
+                <div className="admin-metric-cell">
+                  <span style={{ fontSize: "11px", color: "var(--text-muted)" }}>Gói cước</span>
+                  <span
                     style={{
-                      display: "flex",
-                      alignItems: "flex-start",
-                      gap: "12px",
                       fontSize: "13px",
-                    }}
-                  >
-                    <MapPin
-                      size={15}
-                      style={{
-                        color: "var(--text-muted)",
-                        marginTop: "2px",
-                      }}
-                    />
-                    <div>
-                      <div
-                        style={{
-                          color: "var(--text-muted)",
-                          fontSize: "10px",
-                        }}
-                      >
-                        Địa chỉ trụ sở
-                      </div>
-                      <div
-                        style={{
-                          fontWeight: 600,
-                          color: "var(--text-primary)",
-                          lineHeight: "1.4",
-                        }}
-                      >
-                        {selectedTenant.address}
-                      </div>
-                    </div>
-                  </div>
-                )}
-
-                <div
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    gap: "12px",
-                    fontSize: "13px",
-                  }}
-                >
-                  <Activity size={15} style={{ color: "var(--text-muted)" }} />
-                  <div>
-                    <div
-                      style={{
-                        color: "var(--text-muted)",
-                        fontSize: "10px",
-                      }}
-                    >
-                      Mã hệ thống (UUID)
-                    </div>
-                    <div
-                      style={{
-                        fontFamily: "monospace",
-                        fontSize: "11px",
-                        backgroundColor: "var(--bg-app)",
-                        padding: "4px 8px",
-                        borderRadius: "var(--radius-sm)",
-                        color: "var(--text-primary)",
-                        marginTop: "2px",
-                        border: "1px solid var(--border-color)",
-                      }}
-                    >
-                      {selectedTenant.id}
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              {/* Tài khoản đăng nhập của chủ salon */}
-              <OwnerAccountCard tenantId={selectedTenant.id} />
-
-              {/* Subscription Plan details Section */}
-              <div
-                className="card"
-                style={{
-                  padding: "16px",
-                  display: "flex",
-                  flexDirection: "column",
-                  gap: "12px",
-                  backgroundColor: "var(--bg-app)",
-                  border: "1px solid var(--border-color)",
-                }}
-              >
-                <h4
-                  style={{
-                    margin: 0,
-                    fontSize: "13px",
-                    fontWeight: 700,
-                    color: "var(--text-primary)",
-                    display: "flex",
-                    alignItems: "center",
-                    gap: "8px",
-                  }}
-                >
-                  <Layers size={15} color="var(--color-primary)" />
-                  Gói Dịch Vụ Đăng Ký
-                </h4>
-
-                <div
-                  style={{
-                    display: "flex",
-                    justifyContent: "space-between",
-                    alignItems: "center",
-                    fontSize: "13px",
-                  }}
-                >
-                  <span
-                    style={{
-                      color: "var(--text-secondary)",
-                      fontWeight: 500,
-                    }}
-                  >
-                    Tên gói hiện tại:
-                  </span>
-                  <span
-                    style={{
                       fontWeight: 700,
                       color: "var(--color-primary)",
-                      textTransform: "uppercase",
+                      whiteSpace: "nowrap",
+                      overflow: "hidden",
+                      textOverflow: "ellipsis",
                     }}
                   >
-                    {getPlanDetails(selectedTenant.plan).name}
+                    {planInfo.name}
                   </span>
+                  <button
+                    type="button"
+                    onClick={() => onOpenPlanModal(selectedTenant)}
+                    style={{
+                      background: "none",
+                      border: "none",
+                      padding: 0,
+                      marginTop: "1px",
+                      fontSize: "11.5px",
+                      fontWeight: 600,
+                      color: "var(--text-secondary)",
+                      textDecoration: "underline",
+                      cursor: "pointer",
+                      alignSelf: "flex-start",
+                    }}
+                  >
+                    Đổi gói
+                  </button>
                 </div>
 
-                <div
-                  style={{
-                    display: "flex",
-                    justifyContent: "space-between",
-                    alignItems: "center",
-                    fontSize: "13px",
-                  }}
-                >
-                  <span style={{ color: "var(--text-secondary)", fontWeight: 500 }}>
-                    Hạn gói:
-                  </span>
+                <div className="admin-metric-cell">
+                  <span style={{ fontSize: "11px", color: "var(--text-muted)" }}>Hạn gói</span>
                   <span
                     style={{
+                      fontSize: "13px",
                       fontWeight: 700,
-                      color:
-                        selectedTenant.planStatus === "EXPIRED"
-                          ? "var(--color-danger)"
+                      color: isExpired
+                        ? "var(--color-danger)"
+                        : isExpiringSoon
+                          ? "var(--color-warning)"
                           : "var(--text-primary)",
                     }}
                   >
                     {!selectedTenant.planExpiresAt
                       ? "Không thời hạn"
-                      : `${selectedTenant.planStatus === "EXPIRED" ? "Đã hết hạn " : ""}${new Date(
-                          selectedTenant.planExpiresAt,
-                        ).toLocaleDateString("vi-VN")}`}
+                      : new Date(selectedTenant.planExpiresAt).toLocaleDateString("vi-VN")}
                   </span>
+                  {daysLeft !== null && (
+                    <span
+                      style={{
+                        fontSize: "11px",
+                        color: isExpired ? "var(--color-danger)" : "var(--text-muted)",
+                      }}
+                    >
+                      {isExpired ? "Đã hết hạn" : `Còn ${daysLeft} ngày`}
+                    </span>
+                  )}
                 </div>
 
-                <div
-                  style={{
-                    display: "flex",
-                    justifyContent: "space-between",
-                    alignItems: "center",
-                    fontSize: "13px",
-                  }}
-                >
-                  <span
-                    style={{
-                      color: "var(--text-secondary)",
-                      fontWeight: 500,
-                    }}
-                  >
-                    Số lượng chi nhánh:
-                  </span>
-                  <span
-                    style={{
-                      fontWeight: 700,
-                      color: "var(--text-primary)",
-                    }}
-                  >
+                <div className="admin-metric-cell">
+                  <span style={{ fontSize: "11px", color: "var(--text-muted)" }}>Quy mô</span>
+                  <span style={{ fontSize: "13px", fontWeight: 700, color: "var(--text-primary)" }}>
                     {selectedTenant.branchesCount} chi nhánh
                   </span>
                 </div>
+              </div>
 
-                <div
+              {/* Contact Key-Value List */}
+              <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+                <span
                   style={{
-                    display: "flex",
-                    justifyContent: "space-between",
-                    alignItems: "center",
-                    fontSize: "13px",
+                    fontSize: "11px",
+                    fontWeight: 700,
+                    color: "var(--text-secondary)",
+                    textTransform: "uppercase",
+                    letterSpacing: "0.06em",
                   }}
                 >
-                  <span
-                    style={{
-                      color: "var(--text-secondary)",
-                      fontWeight: 500,
-                    }}
-                  >
-                    Trạng thái hoạt động:
-                  </span>
-                  <span
-                    className={`badge ${
-                      selectedTenant.status === "ACTIVE"
-                        ? "badge-success"
-                        : selectedTenant.status === "SUSPENDED"
-                          ? "badge-danger"
-                          : "badge-warning"
-                    }`}
-                    style={{
-                      padding: "2px 8px",
-                      fontSize: "11px",
-                      fontWeight: 600,
-                    }}
-                  >
-                    {selectedTenant.status === "ACTIVE"
-                      ? "Đang chạy"
-                      : selectedTenant.status === "SUSPENDED"
-                        ? "Tạm khóa"
-                        : "Chờ duyệt"}
-                  </span>
+                  Thông tin liên hệ
+                </span>
+
+                <div className="admin-kv-list">
+                  <div className="admin-kv-row">
+                    <span className="admin-kv-label">Chủ sở hữu</span>
+                    <span className="admin-kv-value">{selectedTenant.owner}</span>
+                  </div>
+
+                  <div className="admin-kv-row">
+                    <span className="admin-kv-label">Số điện thoại</span>
+                    <span className="admin-kv-value">
+                      <span>{selectedTenant.phone}</span>
+                      <CopyButton value={selectedTenant.phone} variant="ghost" />
+                    </span>
+                  </div>
+
+                  {selectedTenant.email && (
+                    <div className="admin-kv-row">
+                      <span className="admin-kv-label">Email</span>
+                      <span className="admin-kv-value">
+                        <span>{selectedTenant.email}</span>
+                        <CopyButton value={selectedTenant.email} variant="ghost" />
+                      </span>
+                    </div>
+                  )}
+
+                  {selectedTenant.address && (
+                    <div className="admin-kv-row">
+                      <span className="admin-kv-label">Địa chỉ</span>
+                      <span className="admin-kv-value">{selectedTenant.address}</span>
+                    </div>
+                  )}
+
+                  <div className="admin-kv-row">
+                    <span className="admin-kv-label">Mã hệ thống</span>
+                    <span
+                      className="admin-kv-value"
+                      style={{ fontFamily: "monospace", fontSize: "12px", color: "var(--text-secondary)" }}
+                      title={selectedTenant.id}
+                    >
+                      <span>{shortId}</span>
+                      <CopyButton value={selectedTenant.id} variant="ghost" />
+                    </span>
+                  </div>
                 </div>
               </div>
+
+              {/* Owner Account Section */}
+              <OwnerAccountCard tenantId={selectedTenant.id} />
             </>
           ) : (
-            /* Invoice history Tab content */
-            <div
-              style={{
-                display: "flex",
-                flexDirection: "column",
-                gap: "10px",
-              }}
-            >
+            <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
               {loadingInvoices ? (
-                <div
-                  style={{
-                    display: "flex",
-                    flexDirection: "column",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    padding: "40px 10px",
-                    gap: "10px",
-                    color: "var(--text-secondary)",
-                  }}
-                >
-                  <div
-                    className="animate-spin"
-                    style={{
-                      width: "24px",
-                      height: "24px",
-                      border: "2px solid var(--border-color)",
-                      borderTopColor: "var(--color-primary)",
-                      borderRadius: "50%",
-                    }}
-                  />
-                  <span style={{ fontSize: "13px" }}>
-                    Đang tải lịch sử giao dịch...
-                  </span>
+                <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+                  <SkeletonBox height={84} borderRadius={10} />
+                  <SkeletonBox height={84} borderRadius={10} />
+                  <SkeletonBox height={84} borderRadius={10} />
                 </div>
               ) : tenantInvoices.length > 0 ? (
-                tenantInvoices.map((inv: any) => (
-                  <div
-                    key={inv.id}
-                    className="card"
-                    style={{
-                      padding: "12px 14px",
-                      display: "flex",
-                      flexDirection: "column",
-                      gap: "8px",
-                      fontSize: "12px",
-                      borderLeft:
-                        inv.status === "PAID"
-                          ? "3px solid var(--color-success)"
-                          : "3px solid var(--color-warning)",
-                    }}
-                  >
+                tenantInvoices.map((inv) => {
+                  const statusInfo = INVOICE_BADGE[inv.status] ?? {
+                    label: inv.status,
+                    cls: "badge-danger",
+                  };
+                  return (
                     <div
+                      key={inv.id}
+                      className="card"
                       style={{
+                        padding: "12px 14px",
                         display: "flex",
-                        justifyContent: "space-between",
-                        alignItems: "center",
-                      }}
-                    >
-                      <span
-                        style={{
-                          fontWeight: 700,
-                          color: "var(--text-primary)",
-                          fontFamily: "monospace",
-                        }}
-                      >
-                        {inv.id}
-                      </span>
-                      <span
-                        className={`badge ${
+                        flexDirection: "column",
+                        gap: "6px",
+                        fontSize: "12.5px",
+                        borderLeft:
                           inv.status === "PAID"
-                            ? "badge-success"
+                            ? "3px solid var(--color-success)"
                             : inv.status === "PENDING"
-                              ? "badge-warning"
-                              : "badge-danger"
-                        }`}
-                        style={{
-                          padding: "2px 6px",
-                          fontSize: "10px",
-                          fontWeight: 600,
-                        }}
-                      >
-                        {inv.status === "PAID"
-                          ? "Đã thanh toán"
-                          : inv.status === "PENDING"
-                            ? "Chờ xử lý"
-                            : "Chưa trả"}
-                      </span>
-                    </div>
-
-                    <div
-                      style={{
-                        display: "grid",
-                        gridTemplateColumns: "1.2fr 1fr",
-                        gap: "4px",
+                              ? "3px solid var(--color-warning)"
+                              : "3px solid var(--color-danger)",
                       }}
                     >
-                      <div style={{ color: "var(--text-secondary)" }}>
-                        Gói cước:{" "}
-                        <strong style={{ color: "var(--text-primary)" }}>
-                          {inv.planName}
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                        <span style={{ fontWeight: 700, fontFamily: "monospace" }}>{inv.id}</span>
+                        <span className={`badge ${statusInfo.cls}`} style={{ fontSize: "11px" }}>
+                          {statusInfo.label}
+                        </span>
+                      </div>
+
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                        <span style={{ color: "var(--text-secondary)" }}>
+                          Gói: <strong style={{ color: "var(--text-primary)" }}>{inv.planName}</strong>
+                        </span>
+                        <strong style={{ color: "var(--color-primary)" }}>
+                          {formatCurrencyVND(inv.amount)}
                         </strong>
                       </div>
+
                       <div
                         style={{
-                          textAlign: "right",
-                          color: "var(--color-primary)",
-                          fontWeight: 700,
+                          display: "flex",
+                          justifyContent: "space-between",
+                          color: "var(--text-muted)",
+                          fontSize: "11.5px",
                         }}
                       >
-                        {formatCurrencyVND(inv.amount)}
+                        <span>Ngày: {formatDateVN(inv.date, false)}</span>
+                        <span>
+                          {inv.paymentMethod
+                            ? (SAAS_PAYMENT_METHOD_LABELS[
+                                inv.paymentMethod as SaasPaymentMethod
+                              ] ?? inv.paymentMethod)
+                            : "Chưa xác định"}
+                        </span>
                       </div>
                     </div>
-
-                    <div
-                      style={{
-                        display: "flex",
-                        justifyContent: "space-between",
-                        color: "var(--text-muted)",
-                        fontSize: "11px",
-                      }}
-                    >
-                      <span>Ngày: {formatDateVN(inv.date, false)}</span>
-                      <span>
-                        {inv.paymentMethod
-                          ? (SAAS_PAYMENT_METHOD_LABELS[
-                              inv.paymentMethod as SaasPaymentMethod
-                            ] ?? inv.paymentMethod)
-                          : "Chưa xác định"}
-                      </span>
-                    </div>
-                  </div>
-                ))
+                  );
+                })
               ) : (
-                <div
-                  style={{
-                    textAlign: "center",
-                    padding: "40px 10px",
-                    color: "var(--text-muted)",
-                    fontSize: "13px",
-                  }}
-                >
-                  Chưa có lịch sử giao dịch mua gói dịch vụ nào.
-                </div>
+                <EmptyState
+                  icon={<Receipt size={22} />}
+                  title="Chưa có lịch sử mua gói"
+                  description="Các hóa đơn gia hạn hoặc nâng cấp gói của salon sẽ hiển thị tại đây."
+                />
               )}
             </div>
           )}
         </div>
 
-        {/* Drawer Actions Footer */}
+        {/* Single-row Compact Footer */}
         <div
           style={{
-            flex: "0 0 auto",
+            padding: "12px 20px",
             borderTop: "1px solid var(--border-color)",
-            paddingTop: "16px",
-            marginTop: "16px",
+            backgroundColor: "hsl(210, 40%, 98.5%)",
             display: "flex",
-            flexDirection: "column",
+            alignItems: "center",
             gap: "8px",
+            flexShrink: 0,
           }}
         >
           <button
+            type="button"
             className="btn btn-primary"
             onClick={() => onTriggerImpersonate(selectedTenant)}
-            style={{
-              width: "100%",
-              padding: "10px",
-              fontWeight: 600,
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              gap: "8px",
-              boxShadow: "var(--shadow-sm)",
-            }}
+            style={{ flex: 1, fontWeight: 600, fontSize: "13px" }}
           >
             <Sparkles size={15} />
-            Giả Lập Quyền Quản Trị Viên (Admin)
+            Đăng nhập thay chủ salon
           </button>
 
-          <div
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={() => onToggleStatus(selectedTenant.id)}
+            title={selectedTenant.status === "ACTIVE" ? "Tạm khóa salon" : "Kích hoạt lại salon"}
             style={{
-              display: "grid",
-              gridTemplateColumns: "1fr 1fr",
-              gap: "8px",
+              padding: "0 12px",
+              fontSize: "12.5px",
+              color:
+                selectedTenant.status === "ACTIVE"
+                  ? "var(--color-danger)"
+                  : "var(--color-success)",
+              borderColor:
+                selectedTenant.status === "ACTIVE"
+                  ? "hsl(346, 75%, 86%)"
+                  : "hsl(142, 60%, 82%)",
             }}
           >
-            <button
-              className="btn btn-secondary"
-              onClick={() => onOpenEditModal(selectedTenant)}
-              style={{
-                padding: "8px 12px",
-                fontSize: "13px",
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                gap: "6px",
-              }}
-            >
-              <Edit size={14} />
-              Sửa Chi Tiết
-            </button>
+            {selectedTenant.status === "ACTIVE" ? (
+              <>
+                <Lock size={14} />
+                Tạm khóa
+              </>
+            ) : (
+              <>
+                <Unlock size={14} />
+                Mở khóa
+              </>
+            )}
+          </button>
 
-            <button
-              className="btn btn-secondary"
-              onClick={() => onOpenPlanModal(selectedTenant)}
-              style={{
-                padding: "8px 12px",
-                fontSize: "13px",
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                gap: "6px",
-              }}
-            >
-              <Layers size={14} />
-              Đổi Gói Cước
-            </button>
-          </div>
-
-          <div
-            style={{
-              display: "grid",
-              gridTemplateColumns: "1.2fr 0.8fr",
-              gap: "8px",
-            }}
+          <button
+            type="button"
+            className="btn btn-danger-light"
+            onClick={() => onConfirmDelete(selectedTenant)}
+            title="Xóa salon"
+            aria-label="Xóa salon"
+            style={{ width: "36px", padding: 0, flexShrink: 0 }}
           >
-            <button
-              className="btn btn-secondary"
-              onClick={() => onToggleStatus(selectedTenant.id)}
-              style={{
-                padding: "8px 12px",
-                fontSize: "13px",
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                gap: "6px",
-                borderColor:
-                  selectedTenant.status === "ACTIVE"
-                    ? "var(--color-danger)"
-                    : "var(--color-success)",
-                color:
-                  selectedTenant.status === "ACTIVE"
-                    ? "var(--color-danger)"
-                    : "var(--color-success)",
-              }}
-            >
-              {selectedTenant.status === "ACTIVE" ? (
-                <>
-                  <Lock size={14} />
-                  Tạm Khóa Salon
-                </>
-              ) : (
-                <>
-                  <Unlock size={14} />
-                  Kích Hoạt Lại
-                </>
-              )}
-            </button>
-
-            <button
-              className="btn btn-secondary"
-              onClick={() => onConfirmDelete(selectedTenant)}
-              style={{
-                padding: "8px 12px",
-                fontSize: "13px",
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                gap: "6px",
-                borderColor: "var(--color-danger-light)",
-                color: "var(--color-danger)",
-                backgroundColor: "var(--color-danger-light)",
-              }}
-            >
-              <Trash2 size={14} />
-              Xóa Salon
-            </button>
-          </div>
+            <Trash2 size={15} />
+          </button>
         </div>
-      </div>
+      </aside>
     </>,
     document.body,
   );

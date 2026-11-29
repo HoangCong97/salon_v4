@@ -1,11 +1,13 @@
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   Bell,
   Search,
   LogOut,
   User,
-  Settings,
-  Database,
+  Menu,
+  ChevronDown,
+  X,
+  CheckCheck,
 } from "lucide-react";
 import { formatTimeAgo } from "@salon/shared-utils";
 import { useAdminNotifications } from "../hooks/useAdminNotifications";
@@ -19,13 +21,23 @@ interface TopbarProps {
   setSearchTerm: (term: string) => void;
   /** Enter ở ô tìm nhanh: mở trang Tenant và lọc theo từ khóa */
   onSearchSubmit: (term: string) => void;
+  onOpenMobileMenu: () => void;
 }
+
+const PAGE_TITLES: Record<string, { title: string; path: string[] }> = {
+  dashboard: { title: "Tổng quan Hệ thống", path: ["Hệ thống", "Tổng quan"] },
+  tenants: { title: "Quản lý Salon (Tenants)", path: ["Điều hành", "Quản lý Salon"] },
+  subscriptions: { title: "Gói Dịch Vụ & Hóa Đơn", path: ["Điều hành", "Gói Dịch Vụ"] },
+  settings: { title: "Cấu Hình & Cổng Thanh Toán", path: ["Hệ thống", "Cấu Hình"] },
+  logs: { title: "Nhật Ký Hoạt Động & Bảo Mật", path: ["Hệ thống", "Audit Logs"] },
+};
 
 const Topbar: React.FC<TopbarProps> = ({
   activePage,
   searchTerm,
   setSearchTerm,
   onSearchSubmit,
+  onOpenMobileMenu,
 }) => {
   const [showNotifications, setShowNotifications] = useState(false);
   const [showProfileMenu, setShowProfileMenu] = useState(false);
@@ -34,367 +46,349 @@ const Topbar: React.FC<TopbarProps> = ({
   const liveConnected = useWebSocketStatus();
   const [adminProfile, setAdminProfile] = useState(getAdminProfile);
 
-  // Determine page title and breadcrumbs
-  const getPageTitleInfo = () => {
-    switch (activePage) {
-      case "dashboard":
-        return { title: "Tổng quan Hệ thống", path: ["Hệ thống", "Tổng quan"] };
-      case "tenants":
-        return {
-          title: "Quản lý Tenant (Salon)",
-          path: ["Hệ thống", "Tenants"],
-        };
-      case "subscriptions":
-        return {
-          title: "Quản lý Gói dịch vụ & Doanh thu",
-          path: ["Cấu hình", "Gói Dịch Vụ"],
-        };
-      case "settings":
-        return {
-          title: "Cài đặt & Tích hợp API",
-          path: ["Cài đặt", "Cổng API"],
-        };
-      case "logs":
-        return {
-          title: "Nhật ký Hoạt động & Bảo mật",
-          path: ["Hệ thống", "Audit Logs"],
-        };
-      default:
-        return { title: "Trang Quản trị", path: ["Hệ thống"] };
-    }
-  };
+  const notifRef = useRef<HTMLDivElement>(null);
+  const profileRef = useRef<HTMLDivElement>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
 
-  const pageInfo = getPageTitleInfo();
+  const pageInfo = PAGE_TITLES[activePage] ?? { title: "Trang Quản trị", path: ["Hệ thống"] };
+
+  // Đóng dropdown khi click ra ngoài hoặc nhấn Escape; phím "/" để focus ô tìm nhanh
+  useEffect(() => {
+    const onMouseDown = (e: MouseEvent) => {
+      const target = e.target as Node;
+      if (notifRef.current && !notifRef.current.contains(target)) {
+        setShowNotifications(false);
+      }
+      if (profileRef.current && !profileRef.current.contains(target)) {
+        setShowProfileMenu(false);
+      }
+    };
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setShowNotifications(false);
+        setShowProfileMenu(false);
+      } else if (
+        e.key === "/" &&
+        !e.metaKey &&
+        !e.ctrlKey &&
+        !e.altKey &&
+        document.activeElement?.tagName !== "INPUT" &&
+        document.activeElement?.tagName !== "TEXTAREA" &&
+        document.activeElement?.tagName !== "SELECT"
+      ) {
+        e.preventDefault();
+        searchInputRef.current?.focus();
+      }
+    };
+
+    document.addEventListener("mousedown", onMouseDown);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onMouseDown);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, []);
 
   return (
-    <header
-      style={{
-        height: "70px",
-        backgroundColor: "var(--bg-topbar)",
-        borderBottom: "1px solid var(--border-color)",
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "space-between",
-        padding: "0 24px",
-        flexShrink: 0,
-        position: "relative",
-        zIndex: 10,
-      }}
-    >
-      {/* Title & Breadcrumbs */}
-      <div>
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: "6px",
-            fontSize: "12px",
-            color: "var(--text-secondary)",
-            marginBottom: "4px",
-          }}
+    <header className="admin-topbar">
+      {/* Left: Hamburger (mobile) + Breadcrumb & Title */}
+      <div className="admin-topbar-left">
+        <button
+          type="button"
+          className="admin-hamburger-btn"
+          onClick={onOpenMobileMenu}
+          aria-label="Mở thanh điều hướng"
         >
-          {pageInfo.path.map((segment, idx) => (
-            <React.Fragment key={idx}>
-              {idx > 0 && <span>/</span>}
-              <span>{segment}</span>
-            </React.Fragment>
-          ))}
+          <Menu size={19} />
+        </button>
+
+        <div style={{ minWidth: 0 }}>
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: "6px",
+              fontSize: "11.5px",
+              color: "var(--text-secondary)",
+              marginBottom: "2px",
+            }}
+          >
+            {pageInfo.path.map((segment, idx) => (
+              <React.Fragment key={idx}>
+                {idx > 0 && <span style={{ color: "var(--text-muted)" }}>/</span>}
+                <span>{segment}</span>
+              </React.Fragment>
+            ))}
+          </div>
+          <h1
+            style={{
+              fontSize: "17px",
+              fontWeight: 700,
+              color: "var(--text-primary)",
+              margin: 0,
+              whiteSpace: "nowrap",
+              overflow: "hidden",
+              textOverflow: "ellipsis",
+            }}
+          >
+            {pageInfo.title}
+          </h1>
         </div>
-        <h1
-          style={{
-            fontSize: "18px",
-            fontWeight: 600,
-            color: "var(--text-primary)",
-          }}
-        >
-          {pageInfo.title}
-        </h1>
       </div>
 
-      {/* Utilities Section */}
-      <div style={{ display: "flex", alignItems: "center", gap: "20px" }}>
-        {/* Global Search Input */}
-        <div style={{ position: "relative", width: "240px" }}>
+      {/* Right: Search, Live status, Notifications, Profile */}
+      <div className="admin-topbar-actions">
+        <div className="admin-topbar-search">
           <Search
-            size={16}
+            size={15}
             style={{
               position: "absolute",
-              left: "10px",
+              left: "11px",
               top: "50%",
               transform: "translateY(-50%)",
               color: "var(--text-muted)",
+              pointerEvents: "none",
             }}
           />
           <input
+            ref={searchInputRef}
             type="text"
-            placeholder="Tìm salon (tên, SĐT, chủ)… Enter"
-            title="Nhập tên salon, số điện thoại hoặc tên chủ rồi nhấn Enter"
+            className="admin-topbar-search-input"
+            placeholder="Tìm salon (tên, SĐT, chủ)…"
+            title="Nhập tên salon, SĐT hoặc tên chủ rồi nhấn Enter (phím tắt: /)"
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === "Enter") onSearchSubmit(searchTerm.trim());
             }}
-            style={{
-              padding: "8px 12px 8px 32px",
-              fontSize: "13px",
-              border: "1px solid var(--border-color)",
-              borderRadius: "var(--radius-sm)",
-              width: "100%",
-              backgroundColor: "hsl(210, 40%, 97%)",
-              transition: "all 0.15s ease",
-            }}
-            onFocus={(e) => {
-              e.currentTarget.style.backgroundColor = "white";
-              e.currentTarget.style.borderColor = "var(--color-primary)";
-              e.currentTarget.style.boxShadow = "0 0 0 3px var(--border-focus)";
-            }}
-            onBlur={(e) => {
-              e.currentTarget.style.backgroundColor = "hsl(210, 40%, 97%)";
-              e.currentTarget.style.borderColor = "var(--border-color)";
-              e.currentTarget.style.boxShadow = "none";
-            }}
           />
+          {searchTerm ? (
+            <button
+              type="button"
+              onClick={() => setSearchTerm("")}
+              aria-label="Xóa từ khóa tìm kiếm"
+              style={{
+                position: "absolute",
+                right: "8px",
+                top: "50%",
+                transform: "translateY(-50%)",
+                background: "none",
+                border: "none",
+                padding: "2px",
+                color: "var(--text-muted)",
+                cursor: "pointer",
+                display: "flex",
+              }}
+            >
+              <X size={14} />
+            </button>
+          ) : (
+            <span className="admin-topbar-search-kbd">/</span>
+          )}
         </div>
 
-        {/* Database Status Indicator */}
+        {/* Realtime WebSocket Status Pill */}
         <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: "6px",
-            fontSize: "12px",
-            color: liveConnected ? "var(--color-success)" : "var(--text-muted)",
-            fontWeight: 500,
-          }}
+          className={`admin-live-pill ${liveConnected ? "online" : "offline"}`}
           title={
             liveConnected
               ? "Đang nhận cập nhật realtime từ máy chủ"
               : "Mất kết nối realtime, đang thử kết nối lại"
           }
         >
-          <Database size={16} />
-          <span
-            style={{
-              width: "8px",
-              height: "8px",
-              borderRadius: "var(--radius-full)",
-              backgroundColor: liveConnected ? "var(--color-success)" : "var(--color-danger)",
-              display: "inline-block",
-            }}
-          />
-          {liveConnected ? "Live" : "Mất kết nối"}
+          <span className="admin-live-dot" />
+          <span className="admin-live-label">{liveConnected ? "Live" : "Mất kết nối"}</span>
         </div>
 
         {/* Notification Bell Dropdown */}
-        <div style={{ position: "relative" }}>
+        <div ref={notifRef} style={{ position: "relative" }}>
           <button
+            type="button"
+            className="admin-icon-btn"
+            aria-label="Thông báo"
             onClick={() => {
               if (!showNotifications) notifications.refresh();
-              setShowNotifications(!showNotifications);
+              setShowNotifications((prev) => !prev);
               setShowProfileMenu(false);
             }}
-            style={{
-              background: "none",
-              border: "none",
-              cursor: "pointer",
-              padding: "6px",
-              borderRadius: "var(--radius-sm)",
-              color: "var(--text-secondary)",
-              position: "relative",
-            }}
           >
-            <Bell size={20} />
+            <Bell size={19} />
             {notifications.unreadCount > 0 && (
-              <div
-                style={{
-                  position: "absolute",
-                  top: "4px",
-                  right: "4px",
-                  width: "8px",
-                  height: "8px",
-                  borderRadius: "var(--radius-full)",
-                  backgroundColor: "var(--color-danger)",
-                }}
-              />
+              <span className="admin-badge-count">
+                {notifications.unreadCount > 9 ? "9+" : notifications.unreadCount}
+              </span>
             )}
           </button>
 
           {showNotifications && (
-            <div
-              className="animate-fade-in"
-              style={{
-                position: "absolute",
-                right: 0,
-                top: "45px",
-                width: "320px",
-                backgroundColor: "white",
-                border: "1px solid var(--border-color)",
-                borderRadius: "var(--radius-md)",
-                boxShadow: "var(--shadow-lg)",
-                padding: "8px 0",
-                display: "flex",
-                flexDirection: "column",
-              }}
-            >
+            <div className="admin-dropdown" style={{ width: "336px", maxWidth: "calc(100vw - 24px)" }}>
               <div
                 style={{
-                  padding: "10px 16px",
+                  padding: "12px 16px",
                   borderBottom: "1px solid var(--border-color)",
-                  fontWeight: 600,
-                  color: "var(--text-primary)",
-                  fontSize: "14px",
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
                 }}
               >
-                Thông Báo
-                {notifications.unreadCount > 0 &&
-                  ` (${notifications.unreadCount} chưa đọc)`}
-              </div>
-              <div style={{ maxHeight: "240px", overflowY: "auto" }}>
-                {notifications.items.length === 0 && (
-                  <p
-                    style={{
-                      padding: "24px 16px",
-                      margin: 0,
-                      textAlign: "center",
-                      fontSize: "13px",
-                      color: "var(--text-muted)",
-                    }}
-                  >
-                    Chưa có thông báo nào.
-                  </p>
+                <span style={{ fontWeight: 700, fontSize: "13.5px", color: "var(--text-primary)" }}>
+                  Thông báo
+                </span>
+                {notifications.unreadCount > 0 && (
+                  <span className="badge badge-primary" style={{ fontSize: "11px" }}>
+                    {notifications.unreadCount} chưa đọc
+                  </span>
                 )}
-                {notifications.items.map((notif) => (
+              </div>
+
+              <div style={{ maxHeight: "280px", overflowY: "auto" }}>
+                {notifications.items.length === 0 ? (
                   <div
-                    key={notif.id}
-                    onClick={() => !notif.isRead && notifications.markRead(notif.id)}
                     style={{
-                      padding: "12px 16px",
-                      borderBottom: "1px solid var(--border-color)",
-                      backgroundColor: !notif.isRead
-                        ? "var(--color-primary-light)"
-                        : "transparent",
-                      cursor: "pointer",
-                      transition: "background-color 0.15s ease",
+                      padding: "28px 16px",
+                      textAlign: "center",
+                      color: "var(--text-muted)",
+                      fontSize: "13px",
+                      display: "flex",
+                      flexDirection: "column",
+                      alignItems: "center",
+                      gap: "8px",
                     }}
                   >
-                    <p
+                    <Bell size={20} style={{ opacity: 0.45 }} />
+                    <span>Chưa có thông báo nào.</span>
+                  </div>
+                ) : (
+                  notifications.items.map((notif) => (
+                    <div
+                      key={notif.id}
+                      onClick={() => !notif.isRead && notifications.markRead(notif.id)}
                       style={{
-                        fontSize: "13px",
-                        color: "var(--text-primary)",
-                        margin: "0 0 4px 0",
-                        lineHeight: 1.4,
+                        padding: "12px 16px",
+                        borderBottom: "1px solid var(--admin-border-subtle)",
+                        backgroundColor: !notif.isRead
+                          ? "hsl(221, 83%, 97%)"
+                          : "transparent",
+                        cursor: notif.isRead ? "default" : "pointer",
+                        display: "flex",
+                        gap: "10px",
+                        alignItems: "flex-start",
+                        transition: "background-color 0.12s ease",
                       }}
                     >
-                      {notif.message}
-                    </p>
-                    <span
-                      style={{ fontSize: "11px", color: "var(--text-muted)" }}
-                    >
-                      {formatTimeAgo(notif.createdAt)}
-                    </span>
-                  </div>
-                ))}
+                      <span
+                        style={{
+                          width: "7px",
+                          height: "7px",
+                          borderRadius: "50%",
+                          marginTop: "6px",
+                          flexShrink: 0,
+                          backgroundColor: !notif.isRead
+                            ? "var(--color-primary)"
+                            : "transparent",
+                        }}
+                      />
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <p
+                          style={{
+                            fontSize: "13px",
+                            color: "var(--text-primary)",
+                            margin: "0 0 4px 0",
+                            lineHeight: 1.45,
+                            fontWeight: !notif.isRead ? 500 : 400,
+                          }}
+                        >
+                          {notif.message}
+                        </p>
+                        <span style={{ fontSize: "11px", color: "var(--text-muted)" }}>
+                          {formatTimeAgo(notif.createdAt)}
+                        </span>
+                      </div>
+                    </div>
+                  ))
+                )}
               </div>
+
               <button
+                type="button"
                 onClick={() => notifications.markAllRead()}
                 disabled={notifications.unreadCount === 0}
                 style={{
-                  padding: "10px",
-                  textAlign: "center",
-                  background: "none",
+                  padding: "10px 16px",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  gap: "6px",
+                  background: "hsl(210, 40%, 98.5%)",
                   border: "none",
-                  color: "var(--color-primary)",
-                  fontSize: "12px",
+                  borderTop: "1px solid var(--border-color)",
+                  color:
+                    notifications.unreadCount > 0
+                      ? "var(--color-primary)"
+                      : "var(--text-muted)",
+                  fontSize: "12.5px",
                   fontWeight: 600,
-                  cursor: "pointer",
+                  cursor: notifications.unreadCount > 0 ? "pointer" : "default",
                   width: "100%",
                 }}
               >
+                <CheckCheck size={14} />
                 Đánh dấu tất cả đã đọc
               </button>
             </div>
           )}
         </div>
 
-        {/* Vertical Divider */}
-        <div
-          style={{
-            width: "1px",
-            height: "24px",
-            backgroundColor: "var(--border-color)",
-          }}
-        />
+        <div style={{ width: "1px", height: "22px", backgroundColor: "var(--border-color)" }} />
 
-        {/* User Account Dropdown Menu */}
-        <div style={{ position: "relative" }}>
+        {/* User Account Dropdown */}
+        <div ref={profileRef} style={{ position: "relative" }}>
           <button
+            type="button"
+            className="admin-profile-btn"
             onClick={() => {
-              setShowProfileMenu(!showProfileMenu);
+              setShowProfileMenu((prev) => !prev);
               setShowNotifications(false);
-            }}
-            style={{
-              background: "none",
-              border: "none",
-              cursor: "pointer",
-              display: "flex",
-              alignItems: "center",
-              gap: "10px",
             }}
           >
             <div
               style={{
-                width: "36px",
-                height: "36px",
+                width: "34px",
+                height: "34px",
                 borderRadius: "var(--radius-full)",
-                backgroundColor: "var(--color-primary-light)",
-                color: "var(--color-primary)",
+                background: "linear-gradient(135deg, var(--color-primary) 0%, hsl(221, 83%, 42%) 100%)",
+                color: "white",
                 display: "flex",
                 alignItems: "center",
                 justifyContent: "center",
-                fontWeight: 600,
-                fontSize: "14px",
+                fontWeight: 700,
+                fontSize: "13px",
+                flexShrink: 0,
               }}
             >
               {(adminProfile?.name || "AD").slice(0, 2).toUpperCase()}
             </div>
-            <div style={{ textAlign: "left", display: "block" }}>
-              <div
-                style={{
-                  fontSize: "13px",
-                  fontWeight: 600,
-                  color: "var(--text-primary)",
-                }}
-              >
+            <div className="admin-profile-meta" style={{ textAlign: "left", lineHeight: 1.25 }}>
+              <div style={{ fontSize: "13px", fontWeight: 600, color: "var(--text-primary)" }}>
                 {adminProfile?.name || "Super Admin"}
               </div>
               <div style={{ fontSize: "11px", color: "var(--text-secondary)" }}>
                 Super Admin
               </div>
             </div>
+            <ChevronDown size={14} color="var(--text-muted)" />
           </button>
 
           {showProfileMenu && (
-            <div
-              className="animate-fade-in"
-              style={{
-                position: "absolute",
-                right: 0,
-                top: "45px",
-                width: "200px",
-                backgroundColor: "white",
-                border: "1px solid var(--border-color)",
-                borderRadius: "var(--radius-md)",
-                boxShadow: "var(--shadow-lg)",
-                padding: "6px 0",
-              }}
-            >
+            <div className="admin-dropdown" style={{ width: "220px", padding: "6px 0" }}>
               <div
                 style={{
-                  padding: "10px 16px",
-                  borderBottom: "1px solid var(--border-color)",
+                  padding: "10px 14px",
+                  borderBottom: "1px solid var(--admin-border-subtle)",
                 }}
               >
-                <span style={{ fontSize: "12px", color: "var(--text-muted)" }}>
+                <span style={{ fontSize: "11.5px", color: "var(--text-muted)" }}>
                   Đã đăng nhập với
                 </span>
                 <p
@@ -408,59 +402,41 @@ const Topbar: React.FC<TopbarProps> = ({
                   {adminProfile?.username || "—"}
                 </p>
               </div>
+
               <button
+                type="button"
+                className="admin-dropdown-item"
                 onClick={() => {
                   setShowProfileMenu(false);
                   setShowProfileModal(true);
                 }}
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  gap: "10px",
-                  width: "100%",
-                  padding: "10px 16px",
-                  background: "none",
-                  border: "none",
-                  textAlign: "left",
-                  cursor: "pointer",
-                  fontSize: "13px",
-                  color: "var(--text-primary)",
-                }}
               >
-                <User size={16} /> Hồ sơ & đổi mật khẩu
+                <User size={15} /> Hồ sơ & đổi mật khẩu
               </button>
+
               <div
                 style={{
                   height: "1px",
-                  backgroundColor: "var(--border-color)",
+                  backgroundColor: "var(--admin-border-subtle)",
                   margin: "4px 0",
                 }}
               />
+
               <button
+                type="button"
+                className="admin-dropdown-item danger"
                 onClick={() => {
                   clearAdminSession();
                   window.location.reload();
                 }}
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  gap: "10px",
-                  width: "100%",
-                  padding: "10px 16px",
-                  background: "none",
-                  border: "none",
-                  textAlign: "left",
-                  cursor: "pointer",
-                  fontSize: "13px",
-                  color: "var(--color-danger)",
-                }}
               >
-                <LogOut size={16} /> Đăng xuất
+                <LogOut size={15} /> Đăng xuất
               </button>
             </div>
           )}
         </div>
       </div>
+
       {showProfileModal && (
         <AdminProfileModal
           onClose={() => setShowProfileModal(false)}

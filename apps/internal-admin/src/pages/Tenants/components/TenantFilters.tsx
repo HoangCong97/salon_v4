@@ -1,5 +1,5 @@
 import React from "react";
-import { Search, Plus } from "lucide-react";
+import { Search, Plus, X, RotateCcw } from "lucide-react";
 import { PlanData } from "../types";
 
 interface TenantFiltersProps {
@@ -13,6 +13,7 @@ interface TenantFiltersProps {
   setFilterExpiry: (val: string) => void;
   plans: PlanData[];
   onOpenAddModal: () => void;
+  onResetFilters: () => void;
 }
 
 export const TenantFilters: React.FC<TenantFiltersProps> = ({
@@ -26,44 +27,25 @@ export const TenantFilters: React.FC<TenantFiltersProps> = ({
   setFilterExpiry,
   plans,
   onOpenAddModal,
+  onResetFilters,
 }) => {
+  const hasActiveFilter = Boolean(
+    searchQuery || filterPlan !== "ALL" || filterStatus !== "ALL" || filterExpiry !== "ALL",
+  );
+
   return (
-    <div
-      className="card"
-      style={{
-        padding: "16px",
-        display: "flex",
-        flexWrap: "wrap",
-        justifyContent: "space-between",
-        alignItems: "center",
-        gap: "16px",
-      }}
-    >
-      <div
-        style={{
-          display: "flex",
-          gap: "12px",
-          flexWrap: "wrap",
-          flexGrow: 1,
-        }}
-      >
-        {/* Search Box */}
-        <div
-          style={{
-            position: "relative",
-            minWidth: "280px",
-            flexGrow: 1,
-            maxWidth: "400px",
-          }}
-        >
+    <div className="admin-filter-bar">
+      <div className="admin-filter-controls">
+        <div className="admin-search-box">
           <Search
-            size={16}
+            size={15}
             style={{
               position: "absolute",
               left: "12px",
               top: "50%",
               transform: "translateY(-50%)",
               color: "var(--text-muted)",
+              pointerEvents: "none",
             }}
           />
           <input
@@ -72,11 +54,31 @@ export const TenantFilters: React.FC<TenantFiltersProps> = ({
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             className="form-input"
-            style={{ paddingLeft: "36px", fontSize: "13px" }}
+            style={{ paddingLeft: "35px", paddingRight: searchQuery ? "32px" : "12px", fontSize: "13px" }}
           />
+          {searchQuery && (
+            <button
+              type="button"
+              onClick={() => setSearchQuery("")}
+              aria-label="Xóa từ khóa"
+              style={{
+                position: "absolute",
+                right: "8px",
+                top: "50%",
+                transform: "translateY(-50%)",
+                background: "none",
+                border: "none",
+                color: "var(--text-muted)",
+                cursor: "pointer",
+                display: "flex",
+                padding: "2px",
+              }}
+            >
+              <X size={14} />
+            </button>
+          )}
         </div>
 
-        {/* Plan Filter */}
         <select
           value={filterPlan}
           onChange={(e) => setFilterPlan(e.target.value)}
@@ -92,12 +94,11 @@ export const TenantFilters: React.FC<TenantFiltersProps> = ({
           ))}
         </select>
 
-        {/* Status Filter */}
         <select
           value={filterStatus}
           onChange={(e) => setFilterStatus(e.target.value)}
           className="form-input"
-          style={{ width: "160px", fontSize: "13px" }}
+          style={{ width: "155px", fontSize: "13px" }}
         >
           <option value="ALL">Mọi trạng thái</option>
           <option value="ACTIVE">Hoạt động</option>
@@ -105,49 +106,34 @@ export const TenantFilters: React.FC<TenantFiltersProps> = ({
           <option value="PENDING">Chờ kích hoạt</option>
         </select>
 
-        {/* Lọc theo hạn gói */}
         <select
           value={filterExpiry}
           onChange={(e) => setFilterExpiry(e.target.value)}
           className="form-input"
-          style={{ width: "170px", fontSize: "13px" }}
+          style={{ width: "175px", fontSize: "13px" }}
         >
           <option value="ALL">Mọi hạn gói</option>
           <option value="EXPIRING">Sắp hết hạn (≤ 7 ngày)</option>
           <option value="EXPIRED">Đã hết hạn</option>
         </select>
-        <div
-          style={{
-            display: "flex",
-            justifyContent: "space-between",
-            alignItems: "flex-start",
-          }}
-        >
+
+        {hasActiveFilter && (
           <button
-            className="btn btn-primary"
-            onClick={onOpenAddModal}
-            style={{ boxShadow: "var(--shadow-sm)" }}
+            type="button"
+            className="btn btn-secondary"
+            onClick={onResetFilters}
+            style={{ padding: "0 12px", fontSize: "13px" }}
           >
-            <Plus size={16} />
-            Đăng Ký Salon Mới
+            <RotateCcw size={13} />
+            Xóa bộ lọc
           </button>
-        </div>
+        )}
       </div>
 
-      {/* Clear Filters Button if any active */}
-      {(searchQuery || filterPlan !== "ALL" || filterStatus !== "ALL") && (
-        <button
-          className="btn btn-secondary"
-          onClick={() => {
-            setSearchQuery("");
-            setFilterPlan("ALL");
-            setFilterStatus("ALL");
-          }}
-          style={{ padding: "8px 14px", fontSize: "13px" }}
-        >
-          Xóa Bộ Lọc
-        </button>
-      )}
+      <button type="button" className="btn btn-primary" onClick={onOpenAddModal}>
+        <Plus size={16} />
+        Đăng Ký Salon Mới
+      </button>
     </div>
   );
 };

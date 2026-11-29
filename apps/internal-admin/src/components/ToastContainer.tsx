@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from "react";
-import { AlertCircle, CheckCircle, Info, X } from "lucide-react";
+import { AlertCircle, AlertTriangle, CheckCircle2, Info, LucideIcon, X } from "lucide-react";
 
 export interface Toast {
   id: string;
@@ -9,12 +9,7 @@ export interface Toast {
 
 let toastListener: ((toast: Toast) => void) | null = null;
 
-/**
- * Triggers a real-time toast alert in the application.
- *
- * @param message The alert message
- * @param type The alert type: 'success' | 'info' | 'warning' | 'error'
- */
+/** Hiển thị thông báo nổi theo thời gian thực */
 export const showToast = (message: string, type: Toast["type"] = "info") => {
   if (toastListener) {
     toastListener({
@@ -25,8 +20,38 @@ export const showToast = (message: string, type: Toast["type"] = "info") => {
   }
 };
 
+const TOAST_STYLE: Record<
+  Toast["type"],
+  { bg: string; color: string; Icon: LucideIcon }
+> = {
+  success: {
+    bg: "var(--color-success-light)",
+    color: "var(--color-success)",
+    Icon: CheckCircle2,
+  },
+  error: {
+    bg: "var(--color-danger-light)",
+    color: "var(--color-danger)",
+    Icon: AlertCircle,
+  },
+  warning: {
+    bg: "var(--color-warning-light)",
+    color: "var(--color-warning)",
+    Icon: AlertTriangle,
+  },
+  info: {
+    bg: "var(--color-primary-light)",
+    color: "var(--color-primary)",
+    Icon: Info,
+  },
+};
+
 const ToastContainer: React.FC = () => {
   const [toasts, setToasts] = useState<Toast[]>([]);
+
+  const removeToast = (id: string) => {
+    setToasts((prev) => prev.filter((t) => t.id !== id));
+  };
 
   useEffect(() => {
     toastListener = (newToast) => {
@@ -41,110 +66,40 @@ const ToastContainer: React.FC = () => {
     };
   }, []);
 
-  const removeToast = (id: string) => {
-    setToasts((prev) => prev.filter((t) => t.id !== id));
-  };
-
   if (toasts.length === 0) return null;
 
   return (
-    <div
-      style={{
-        position: "fixed",
-        top: "24px",
-        right: "24px",
-        zIndex: 9999,
-        display: "flex",
-        flexDirection: "column",
-        gap: "12px",
-        maxWidth: "380px",
-        width: "100%",
-      }}
-    >
+    <div className="admin-toast-stack">
       {toasts.map((toast) => {
-        const Icon =
-          toast.type === "success"
-            ? CheckCircle
-            : toast.type === "error"
-              ? AlertCircle
-              : Info;
-
-        const colorMap = {
-          success: {
-            bg: "rgba(220, 252, 231, 0.95)",
-            border: "1px solid rgba(74, 222, 128, 0.4)",
-            text: "rgb(21, 128, 61)",
-            icon: "rgb(34, 197, 94)",
-          },
-          error: {
-            bg: "rgba(254, 226, 226, 0.95)",
-            border: "1px solid rgba(248, 113, 113, 0.4)",
-            text: "rgb(185, 28, 28)",
-            icon: "rgb(239, 68, 68)",
-          },
-          warning: {
-            bg: "rgba(254, 243, 199, 0.95)",
-            border: "1px solid rgba(251, 191, 36, 0.4)",
-            text: "rgb(180, 83, 9)",
-            icon: "rgb(245, 158, 11)",
-          },
-          info: {
-            bg: "rgba(219, 234, 254, 0.95)",
-            border: "1px solid rgba(96, 165, 250, 0.4)",
-            text: "rgb(29, 78, 216)",
-            icon: "rgb(59, 130, 246)",
-          },
-        };
-
-        const style = colorMap[toast.type];
-
+        const { bg, color, Icon } = TOAST_STYLE[toast.type];
         return (
-          <div
-            key={toast.id}
-            className="toast-slide-in"
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: "12px",
-              padding: "16px",
-              borderRadius: "12px",
-              backgroundColor: style.bg,
-              border: style.border,
-              boxShadow:
-                "0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -4px rgba(0, 0, 0, 0.1)",
-              backdropFilter: "blur(8px)",
-              color: style.text,
-              fontSize: "14px",
-              fontWeight: 500,
-              position: "relative",
-            }}
-          >
-            <Icon size={20} color={style.icon} style={{ flexShrink: 0 }} />
-            <div style={{ flexGrow: 1, marginRight: "12px", lineHeight: 1.4 }}>
-              {toast.message}
-            </div>
-            <button
-              onClick={() => removeToast(toast.id)}
+          <div key={toast.id} className={`admin-toast-item toast-slide-in ${toast.type}`}>
+            <div
               style={{
-                background: "none",
-                border: "none",
-                cursor: "pointer",
-                padding: "2px",
-                color: style.text,
-                opacity: 0.7,
+                width: "30px",
+                height: "30px",
+                borderRadius: "50%",
+                backgroundColor: bg,
+                color,
                 display: "flex",
                 alignItems: "center",
                 justifyContent: "center",
-                transition: "opacity 0.2s",
-              }}
-              onMouseEnter={(e) => {
-                e.currentTarget.style.opacity = "1";
-              }}
-              onMouseLeave={(e) => {
-                e.currentTarget.style.opacity = "0.7";
+                flexShrink: 0,
               }}
             >
-              <X size={16} />
+              <Icon size={17} />
+            </div>
+            <div style={{ flex: 1, fontWeight: 500, paddingTop: "2px" }}>
+              {toast.message}
+            </div>
+            <button
+              type="button"
+              className="admin-icon-btn"
+              style={{ width: "26px", height: "26px" }}
+              onClick={() => removeToast(toast.id)}
+              aria-label="Đóng thông báo"
+            >
+              <X size={14} />
             </button>
           </div>
         );

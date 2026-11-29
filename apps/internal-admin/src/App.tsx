@@ -29,11 +29,10 @@ const App: React.FC = () => {
     return () => window.removeEventListener(ADMIN_AUTH_EXPIRED_EVENT, onExpired);
   }, []);
 
-  // Simple state router to render correct view inside global dashboard layout
   const renderPage = () => {
     switch (activePage) {
       case "dashboard":
-        return <Dashboard />;
+        return <Dashboard onNavigate={setActivePage} />;
       case "tenants":
         return <Tenants externalSearch={tenantSearch} />;
       case "subscriptions":
@@ -43,7 +42,7 @@ const App: React.FC = () => {
       case "logs":
         return <Logs />;
       default:
-        return <Dashboard />;
+        return <Dashboard onNavigate={setActivePage} />;
     }
   };
 

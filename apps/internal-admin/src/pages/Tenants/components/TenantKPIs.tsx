@@ -7,6 +7,8 @@ interface TenantKPIsProps {
   totalTenantsCount: number;
   activeTenantsCount: number;
   suspendedTenantsCount: number;
+  activeStatusFilter: string;
+  onSelectStatusFilter: (status: string) => void;
 }
 
 export const TenantKPIs: React.FC<TenantKPIsProps> = ({
@@ -14,54 +16,29 @@ export const TenantKPIs: React.FC<TenantKPIsProps> = ({
   totalTenantsCount,
   activeTenantsCount,
   suspendedTenantsCount,
+  activeStatusFilter,
+  onSelectStatusFilter,
 }) => {
   return (
-    <div
-      style={{
-        display: "grid",
-        gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
-        gap: "20px",
-      }}
-    >
+    <div className="admin-kpi-grid">
       {/* MRR Card */}
-      <div
-        className="card"
-        style={{
-          display: "flex",
-          alignItems: "center",
-          gap: "16px",
-          padding: "20px",
-          borderLeft: "4px solid var(--color-primary)",
-        }}
-      >
+      <div className="admin-kpi-card" style={{ borderLeft: "4px solid var(--color-primary)" }}>
         <div
           style={{
             padding: "12px",
-            borderRadius: "var(--radius-md)",
+            borderRadius: "12px",
             backgroundColor: "var(--color-primary-light)",
             color: "var(--color-primary)",
+            flexShrink: 0,
           }}
         >
-          <DollarSign size={24} />
+          <DollarSign size={23} />
         </div>
         <div>
-          <div
-            style={{
-              fontSize: "12px",
-              color: "var(--text-secondary)",
-              fontWeight: 500,
-            }}
-          >
+          <div style={{ fontSize: "12px", color: "var(--text-secondary)", fontWeight: 500 }}>
             Doanh Thu Phí Dịch Vụ (MRR)
           </div>
-          <div
-            style={{
-              fontSize: "20px",
-              fontWeight: 700,
-              color: "var(--text-primary)",
-              marginTop: "2px",
-            }}
-          >
+          <div style={{ fontSize: "20px", fontWeight: 700, color: "var(--text-primary)", marginTop: "2px" }}>
             {formatCurrencyVND(mrr)}
           </div>
         </div>
@@ -69,43 +46,27 @@ export const TenantKPIs: React.FC<TenantKPIsProps> = ({
 
       {/* Total Salon Card */}
       <div
-        className="card"
-        style={{
-          display: "flex",
-          alignItems: "center",
-          gap: "16px",
-          padding: "20px",
-          borderLeft: "4px solid var(--color-success)",
-        }}
+        className={`admin-kpi-card clickable ${activeStatusFilter === "ALL" ? "active-filter" : ""}`}
+        style={{ borderLeft: "4px solid var(--color-success)" }}
+        onClick={() => onSelectStatusFilter("ALL")}
+        title="Nhấn để xem tất cả salon"
       >
         <div
           style={{
             padding: "12px",
-            borderRadius: "var(--radius-md)",
+            borderRadius: "12px",
             backgroundColor: "var(--color-success-light)",
             color: "var(--color-success)",
+            flexShrink: 0,
           }}
         >
-          <Users size={24} />
+          <Users size={23} />
         </div>
         <div>
-          <div
-            style={{
-              fontSize: "12px",
-              color: "var(--text-secondary)",
-              fontWeight: 500,
-            }}
-          >
+          <div style={{ fontSize: "12px", color: "var(--text-secondary)", fontWeight: 500 }}>
             Tổng Số Salon
           </div>
-          <div
-            style={{
-              fontSize: "20px",
-              fontWeight: 700,
-              color: "var(--text-primary)",
-              marginTop: "2px",
-            }}
-          >
+          <div style={{ fontSize: "20px", fontWeight: 700, color: "var(--text-primary)", marginTop: "2px" }}>
             {totalTenantsCount} Salon
           </div>
         </div>
@@ -113,43 +74,27 @@ export const TenantKPIs: React.FC<TenantKPIsProps> = ({
 
       {/* Active Salon Card */}
       <div
-        className="card"
-        style={{
-          display: "flex",
-          alignItems: "center",
-          gap: "16px",
-          padding: "20px",
-          borderLeft: "4px solid var(--color-info)",
-        }}
+        className={`admin-kpi-card clickable ${activeStatusFilter === "ACTIVE" ? "active-filter" : ""}`}
+        style={{ borderLeft: "4px solid var(--color-info)" }}
+        onClick={() => onSelectStatusFilter(activeStatusFilter === "ACTIVE" ? "ALL" : "ACTIVE")}
+        title="Nhấn để lọc salon đang hoạt động"
       >
         <div
           style={{
             padding: "12px",
-            borderRadius: "var(--radius-md)",
+            borderRadius: "12px",
             backgroundColor: "var(--color-info-light)",
             color: "var(--color-info)",
+            flexShrink: 0,
           }}
         >
-          <Activity size={24} />
+          <Activity size={23} />
         </div>
         <div>
-          <div
-            style={{
-              fontSize: "12px",
-              color: "var(--text-secondary)",
-              fontWeight: 500,
-            }}
-          >
+          <div style={{ fontSize: "12px", color: "var(--text-secondary)", fontWeight: 500 }}>
             Salon Hoạt Động
           </div>
-          <div
-            style={{
-              fontSize: "20px",
-              fontWeight: 700,
-              color: "var(--text-primary)",
-              marginTop: "2px",
-            }}
-          >
+          <div style={{ fontSize: "20px", fontWeight: 700, color: "var(--text-primary)", marginTop: "2px" }}>
             {activeTenantsCount} / {totalTenantsCount}
           </div>
         </div>
@@ -157,43 +102,29 @@ export const TenantKPIs: React.FC<TenantKPIsProps> = ({
 
       {/* Suspended Salon Card */}
       <div
-        className="card"
-        style={{
-          display: "flex",
-          alignItems: "center",
-          gap: "16px",
-          padding: "20px",
-          borderLeft: "4px solid var(--color-danger)",
-        }}
+        className={`admin-kpi-card clickable ${activeStatusFilter === "SUSPENDED" ? "active-filter" : ""}`}
+        style={{ borderLeft: "4px solid var(--color-danger)" }}
+        onClick={() =>
+          onSelectStatusFilter(activeStatusFilter === "SUSPENDED" ? "ALL" : "SUSPENDED")
+        }
+        title="Nhấn để lọc salon đang bị khóa"
       >
         <div
           style={{
             padding: "12px",
-            borderRadius: "var(--radius-md)",
+            borderRadius: "12px",
             backgroundColor: "var(--color-danger-light)",
             color: "var(--color-danger)",
+            flexShrink: 0,
           }}
         >
-          <Lock size={24} />
+          <Lock size={23} />
         </div>
         <div>
-          <div
-            style={{
-              fontSize: "12px",
-              color: "var(--text-secondary)",
-              fontWeight: 500,
-            }}
-          >
+          <div style={{ fontSize: "12px", color: "var(--text-secondary)", fontWeight: 500 }}>
             Đang Bị Khóa
           </div>
-          <div
-            style={{
-              fontSize: "20px",
-              fontWeight: 700,
-              color: "var(--text-primary)",
-              marginTop: "2px",
-            }}
-          >
+          <div style={{ fontSize: "20px", fontWeight: 700, color: "var(--text-primary)", marginTop: "2px" }}>
             {suspendedTenantsCount} Salon
           </div>
         </div>

@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from "react";
 import { KeyRound, UserPlus } from "lucide-react";
 import { API_BASE, adminFetch } from "../../../utils/adminAuth";
+import { PasswordInput } from "../../../components/ui/PasswordInput";
+import { CopyButton, ErrorBanner, SkeletonBox } from "../../../components/ui/StateViews";
 
 interface OwnerAccountInfo {
   exists: boolean;
@@ -9,10 +11,10 @@ interface OwnerAccountInfo {
   suggestedLoginId: string;
 }
 
-const STATUS_LABEL: Record<string, string> = {
-  ACTIVE: "Hoạt động",
-  SUSPENDED: "Tạm ngưng",
-  INACTIVE: "Đã khóa",
+const STATUS_META: Record<string, { label: string; dot: string }> = {
+  ACTIVE: { label: "Hoạt động", dot: "var(--color-success)" },
+  SUSPENDED: { label: "Tạm ngưng", dot: "var(--color-warning)" },
+  INACTIVE: { label: "Đã khóa", dot: "var(--color-danger)" },
 };
 
 /** Tài khoản đăng nhập của chủ salon: tạo mới (salon cũ chưa có) hoặc đặt lại mật khẩu */
@@ -34,8 +36,8 @@ export const OwnerAccountCard: React.FC<{ tenantId: string }> = ({ tenantId }) =
       if (!res.ok) throw new Error(data?.message || "Không tải được tài khoản chủ salon");
       setInfo(data);
       setLoginId(data.suggestedLoginId || "");
-    } catch (e: any) {
-      setLoadError(e.message);
+    } catch (err: unknown) {
+      setLoadError(err instanceof Error ? err.message : "Không tải được tài khoản chủ salon");
     }
   };
 
@@ -69,120 +71,134 @@ export const OwnerAccountCard: React.FC<{ tenantId: string }> = ({ tenantId }) =
       setMessage({
         ok: true,
         text: data.created
-          ? `Đã tạo tài khoản. Đăng nhập: Cửa hàng "${data.tenantRef || ""}", ID "${data.account.loginId}" và mật khẩu vừa nhập.`
+          ? `Đã tạo tài khoản. Đăng nhập: Cửa hàng "${data.tenantRef || ""}", ID "${data.account.loginId}".`
           : `Đã đặt lại mật khẩu cho tài khoản "${data.account.loginId}".`,
       });
       setPassword("");
       setConfirm("");
       setFormOpen(false);
       load();
-    } catch (err: any) {
-      setMessage({ ok: false, text: err.message });
+    } catch (err: unknown) {
+      setMessage({ ok: false, text: err instanceof Error ? err.message : "Không lưu được" });
     } finally {
       setSaving(false);
     }
   };
 
-  const labelStyle: React.CSSProperties = { color: "var(--text-muted)", fontSize: "10px" };
-  const valueStyle: React.CSSProperties = { fontWeight: 600, color: "var(--text-primary)", fontSize: "13px" };
+  const statusMeta = info?.account ? STATUS_META[info.account.status] : null;
 
   return (
-    <div
-      className="card"
-      style={{
-        padding: "16px",
-        display: "flex",
-        flexDirection: "column",
-        gap: "12px",
-        backgroundColor: "var(--bg-app)",
-        border: "1px solid var(--border-color)",
-      }}
-    >
-      <h4
-        style={{
-          margin: 0,
-          fontSize: "13px",
-          fontWeight: 700,
-          color: "var(--text-primary)",
-          display: "flex",
-          alignItems: "center",
-          gap: "8px",
-        }}
-      >
-        <KeyRound size={15} color="var(--color-primary)" />
-        Tài khoản chủ salon
-      </h4>
+    <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px" }}>
+        <span
+          style={{
+            fontSize: "11px",
+            fontWeight: 700,
+            color: "var(--text-secondary)",
+            textTransform: "uppercase",
+            letterSpacing: "0.06em",
+          }}
+        >
+          Tài khoản chủ salon
+        </span>
+        {info && info.exists && !formOpen && (
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={() => {
+              setMessage(null);
+              setFormOpen(true);
+            }}
+            style={{ height: "28px", padding: "0 10px", fontSize: "12px", gap: "5px" }}
+          >
+            <KeyRound size={12} />
+            Đặt lại mật khẩu
+          </button>
+        )}
+      </div>
 
       {loadError ? (
-        <div style={{ fontSize: "13px", color: "var(--color-danger)" }}>
-          {loadError}{" "}
-          <button type="button" className="btn btn-secondary" onClick={load} style={{ marginLeft: 8 }}>
-            Thử lại
-          </button>
-        </div>
+        <ErrorBanner message={loadError} onRetry={load} />
       ) : !info ? (
-        <div style={{ fontSize: "13px", color: "var(--text-secondary)" }}>Đang tải…</div>
+        <div className="admin-kv-list" style={{ padding: "12px 14px", display: "flex", flexDirection: "column", gap: "8px" }}>
+          <SkeletonBox height={15} width="70%" />
+          <SkeletonBox height={15} width="55%" />
+        </div>
       ) : info.exists && info.account ? (
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
-          <div>
-            <div style={labelStyle}>Cửa hàng (ô đăng nhập)</div>
-            <div style={valueStyle}>{info.tenantRef || "—"}</div>
+        <div className="admin-kv-list">
+          <div className="admin-kv-row">
+            <span className="admin-kv-label">Cửa hàng (ô đăng nhập)</span>
+            <span className="admin-kv-value" style={{ fontFamily: "monospace" }}>
+              <span>{info.tenantRef || "—"}</span>
+              {info.tenantRef && <CopyButton value={info.tenantRef} variant="ghost" />}
+            </span>
           </div>
-          <div>
-            <div style={labelStyle}>ID đăng nhập</div>
-            <div style={valueStyle}>{info.account.loginId}</div>
+          <div className="admin-kv-row">
+            <span className="admin-kv-label">ID đăng nhập</span>
+            <span className="admin-kv-value" style={{ fontFamily: "monospace" }}>
+              <span>{info.account.loginId}</span>
+              <CopyButton value={info.account.loginId} variant="ghost" />
+            </span>
           </div>
-          <div>
-            <div style={labelStyle}>Tên tài khoản</div>
-            <div style={valueStyle}>{info.account.name}</div>
+          <div className="admin-kv-row">
+            <span className="admin-kv-label">Tên tài khoản</span>
+            <span className="admin-kv-value">{info.account.name}</span>
           </div>
-          <div>
-            <div style={labelStyle}>Trạng thái</div>
-            <div style={valueStyle}>{STATUS_LABEL[info.account.status] || info.account.status}</div>
+          <div className="admin-kv-row">
+            <span className="admin-kv-label">Trạng thái</span>
+            <span className="admin-kv-value" style={{ gap: "6px" }}>
+              <span
+                style={{
+                  width: "7px",
+                  height: "7px",
+                  borderRadius: "50%",
+                  backgroundColor: statusMeta?.dot ?? "var(--text-muted)",
+                  display: "inline-block",
+                }}
+              />
+              <span>{statusMeta?.label ?? info.account.status}</span>
+            </span>
           </div>
         </div>
       ) : (
-        <div
-          style={{
-            fontSize: "13px",
-            color: "var(--color-warning)",
-            lineHeight: 1.5,
-          }}
-        >
-          Salon này <b>chưa có tài khoản chủ salon</b> nên chủ salon chưa đăng nhập được. Hãy tạo tài
-          khoản bên dưới.
+        <div className="admin-alert warning" style={{ flexDirection: "column", gap: "10px" }}>
+          <span>
+            Salon này <b>chưa có tài khoản chủ salon</b> nên chủ salon chưa đăng nhập được.
+          </span>
+          {!formOpen && (
+            <button
+              type="button"
+              className="btn btn-secondary"
+              style={{ height: "32px", fontSize: "12.5px", alignSelf: "flex-start" }}
+              onClick={() => {
+                setMessage(null);
+                setFormOpen(true);
+              }}
+            >
+              <UserPlus size={14} />
+              Tạo tài khoản chủ salon
+            </button>
+          )}
         </div>
       )}
 
       {message && (
-        <div
-          style={{
-            fontSize: "12.5px",
-            lineHeight: 1.5,
-            color: message.ok ? "var(--color-success)" : "var(--color-danger)",
-          }}
-        >
-          {message.text}
-        </div>
-      )}
-
-      {info && !formOpen && (
-        <button
-          type="button"
-          className="btn btn-primary"
-          onClick={() => {
-            setMessage(null);
-            setFormOpen(true);
-          }}
-          style={{ alignSelf: "flex-start", display: "flex", alignItems: "center", gap: "6px" }}
-        >
-          {info.exists ? <KeyRound size={14} /> : <UserPlus size={14} />}
-          {info.exists ? "Đặt lại mật khẩu" : "Tạo tài khoản chủ salon"}
-        </button>
+        <div className={`admin-alert ${message.ok ? "success" : "danger"}`}>{message.text}</div>
       )}
 
       {info && formOpen && (
-        <form onSubmit={submit} style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+        <form
+          onSubmit={submit}
+          style={{
+            padding: "12px 14px",
+            borderRadius: "var(--radius-sm)",
+            border: "1px solid var(--border-color)",
+            backgroundColor: "hsl(210, 40%, 98.5%)",
+            display: "flex",
+            flexDirection: "column",
+            gap: "10px",
+          }}
+        >
           {!info.exists && (
             <div className="form-group" style={{ marginBottom: 0 }}>
               <label className="form-label">ID đăng nhập</label>
@@ -195,12 +211,10 @@ export const OwnerAccountCard: React.FC<{ tenantId: string }> = ({ tenantId }) =
               />
             </div>
           )}
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
+          <div className="admin-form-grid-2" style={{ gap: "10px" }}>
             <div className="form-group" style={{ marginBottom: 0 }}>
               <label className="form-label">Mật khẩu mới</label>
-              <input
-                type="password"
-                className="form-input"
+              <PasswordInput
                 autoComplete="new-password"
                 placeholder="Tối thiểu 6 ký tự"
                 value={password}
@@ -210,9 +224,7 @@ export const OwnerAccountCard: React.FC<{ tenantId: string }> = ({ tenantId }) =
             </div>
             <div className="form-group" style={{ marginBottom: 0 }}>
               <label className="form-label">Nhập lại</label>
-              <input
-                type="password"
-                className="form-input"
+              <PasswordInput
                 autoComplete="new-password"
                 placeholder="Nhập lại mật khẩu"
                 value={confirm}
@@ -225,6 +237,7 @@ export const OwnerAccountCard: React.FC<{ tenantId: string }> = ({ tenantId }) =
             <button
               type="button"
               className="btn btn-secondary"
+              style={{ height: "32px", fontSize: "12.5px" }}
               onClick={() => {
                 setFormOpen(false);
                 setPassword("");
@@ -234,7 +247,12 @@ export const OwnerAccountCard: React.FC<{ tenantId: string }> = ({ tenantId }) =
             >
               Hủy
             </button>
-            <button type="submit" className="btn btn-primary" disabled={saving}>
+            <button
+              type="submit"
+              className="btn btn-primary"
+              style={{ height: "32px", fontSize: "12.5px" }}
+              disabled={saving}
+            >
               {saving ? "Đang lưu…" : info.exists ? "Lưu mật khẩu" : "Tạo tài khoản"}
             </button>
           </div>

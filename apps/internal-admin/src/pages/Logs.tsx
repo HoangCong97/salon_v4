@@ -1,15 +1,19 @@
 import React, { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   Terminal,
   Shield,
-  CheckCircle,
-  AlertTriangle,
-  Info,
-  Calendar,
   Search,
+  X,
+  RotateCcw,
+  CheckCircle2,
+  AlertTriangle,
+  XCircle,
+  type LucideIcon,
 } from "lucide-react";
 import { formatDateVN } from "@salon/shared-utils";
 import { API_BASE, adminFetch } from "../utils/adminAuth";
+import { CopyButton, EmptyState, ErrorBanner, SkeletonTableRows } from "../components/ui/StateViews";
 
 interface AuditLog {
   id: string;
@@ -27,6 +31,24 @@ interface AuditLog {
 
 const PAGE_SIZE = 50;
 
+const STATUS_META: Record<
+  AuditLog["status"],
+  { label: string; badgeClass: string; Icon: LucideIcon }
+> = {
+  SUCCESS: { label: "Thành công", badgeClass: "badge-success", Icon: CheckCircle2 },
+  WARN: { label: "Cảnh báo", badgeClass: "badge-warning", Icon: AlertTriangle },
+  FAILED: { label: "Thất bại", badgeClass: "badge-danger", Icon: XCircle },
+};
+
+function formatPayloadSafe(raw: string): string {
+  if (!raw) return "{}";
+  try {
+    return JSON.stringify(JSON.parse(raw), null, 2);
+  } catch {
+    return raw;
+  }
+}
+
 const Logs: React.FC = () => {
   const [selectedLog, setSelectedLog] = useState<AuditLog | null>(null);
   const [logs, setLogs] = useState<AuditLog[]>([]);
@@ -35,7 +57,6 @@ const Logs: React.FC = () => {
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // Bộ lọc gửi lên server (không lọc trên trình duyệt nữa)
   const [searchInput, setSearchInput] = useState("");
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState("");
@@ -44,7 +65,6 @@ const Logs: React.FC = () => {
   const [to, setTo] = useState("");
   const [tenantOptions, setTenantOptions] = useState<{ id: string; name: string }[]>([]);
 
-  // Gõ xong 400ms mới tìm, tránh gọi API mỗi phím
   useEffect(() => {
     const t = setTimeout(() => setSearch(searchInput.trim()), 400);
     return () => clearTimeout(t);
@@ -53,9 +73,20 @@ const Logs: React.FC = () => {
   useEffect(() => {
     adminFetch(`${API_BASE}/super-admin/tenants`)
       .then((res) => (res.ok ? res.json() : []))
-      .then((list) => setTenantOptions(list.map((t: any) => ({ id: t.id, name: t.name }))))
+      .then((list: { id: string; name: string }[]) =>
+        setTenantOptions(list.map((t) => ({ id: t.id, name: t.name }))),
+      )
       .catch(() => setTenantOptions([]));
   }, []);
+
+  useEffect(() => {
+    if (!selectedLog) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setSelectedLog(null);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [selectedLog]);
 
   const buildQuery = (cursor?: string) => {
     const q = new URLSearchParams({ limit: String(PAGE_SIZE) });
@@ -78,8 +109,8 @@ const Logs: React.FC = () => {
       setLogs((prev) => (cursor ? [...prev, ...data.items] : data.items));
       setNextCursor(data.nextCursor);
       setError(null);
-    } catch (err: any) {
-      setError(err?.message || "Không tải được nhật ký hệ thống.");
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Không tải được nhật ký hệ thống.");
       if (!cursor) setLogs([]);
     } finally {
       setLoading(false);
@@ -101,101 +132,146 @@ const Logs: React.FC = () => {
     setTo("");
     setSelectedLog(null);
   };
-  const hasFilter = !!(searchInput || status || tenantId || from || to);
-  const filteredLogs = logs;
+
+  const hasFilter = Boolean(searchInput || status || tenantId || from || to);
 
   return (
-    <div
-      className="animate-fade-in"
-      style={{ display: "flex", flexDirection: "column", gap: "20px" }}
-    >
-      {/* Bộ lọc nhật ký */}
-      <div className="card" style={{ padding: "14px 16px", display: "flex", gap: "10px", flexWrap: "wrap", alignItems: "center" }}>
-        <div style={{ position: "relative", width: "300px" }}>
-          <Search
-            size={16}
-            style={{
-              position: "absolute",
-              left: "10px",
-              top: "50%",
-              transform: "translateY(-50%)",
-              color: "var(--text-muted)",
-            }}
-          />
-          <input
-            type="text"
-            placeholder="Tìm theo người thực hiện, hành động, đường dẫn..."
-            value={searchInput}
-            onChange={(e) => setSearchInput(e.target.value)}
-            className="form-input"
-            style={{ paddingLeft: "32px", fontSize: "13px" }}
-          />
-        </div>
-        <select className="form-input" style={{ width: "200px", fontSize: "13px" }} value={tenantId} onChange={(e) => setTenantId(e.target.value)}>
-          <option value="">Mọi salon</option>
-          <option value="system">Chỉ hệ thống (không thuộc salon)</option>
-          {tenantOptions.map((t) => (
-            <option key={t.id} value={t.id}>
-              {t.name}
-            </option>
-          ))}
-        </select>
-        <select className="form-input" style={{ width: "150px", fontSize: "13px" }} value={status} onChange={(e) => setStatus(e.target.value)}>
-          <option value="">Mọi trạng thái</option>
-          <option value="SUCCESS">Thành công</option>
-          <option value="WARN">Cảnh báo</option>
-          <option value="FAILED">Thất bại</option>
-        </select>
-        <label style={{ display: "flex", alignItems: "center", gap: "6px", fontSize: "13px", color: "var(--text-secondary)" }}>
-          Từ
-          <input type="date" className="form-input" style={{ width: "150px", fontSize: "13px" }} value={from} max={to || undefined} onChange={(e) => setFrom(e.target.value)} />
-        </label>
-        <label style={{ display: "flex", alignItems: "center", gap: "6px", fontSize: "13px", color: "var(--text-secondary)" }}>
-          Đến
-          <input type="date" className="form-input" style={{ width: "150px", fontSize: "13px" }} value={to} min={from || undefined} onChange={(e) => setTo(e.target.value)} />
-        </label>
-        <button className="btn btn-secondary" onClick={clearFilters} disabled={!hasFilter} style={{ padding: "8px 16px" }}>
-          Xóa lọc
-        </button>
-      </div>
+    <>
+      <div className="animate-fade-in" style={{ display: "flex", flexDirection: "column", gap: "18px" }}>
+        {/* Filter Bar */}
+        <div className="admin-filter-bar">
+          <div className="admin-filter-controls">
+            <div className="admin-search-box">
+              <Search
+                size={15}
+                style={{
+                  position: "absolute",
+                  left: "12px",
+                  top: "50%",
+                  transform: "translateY(-50%)",
+                  color: "var(--text-muted)",
+                  pointerEvents: "none",
+                }}
+              />
+              <input
+                type="text"
+                placeholder="Tìm người thực hiện, hành động, đường dẫn..."
+                value={searchInput}
+                onChange={(e) => setSearchInput(e.target.value)}
+                className="form-input"
+                style={{ paddingLeft: "35px", paddingRight: searchInput ? "32px" : "12px", fontSize: "13px" }}
+              />
+              {searchInput && (
+                <button
+                  type="button"
+                  onClick={() => setSearchInput("")}
+                  aria-label="Xóa từ khóa"
+                  style={{
+                    position: "absolute",
+                    right: "8px",
+                    top: "50%",
+                    transform: "translateY(-50%)",
+                    background: "none",
+                    border: "none",
+                    color: "var(--text-muted)",
+                    cursor: "pointer",
+                    display: "flex",
+                    padding: "2px",
+                  }}
+                >
+                  <X size={14} />
+                </button>
+              )}
+            </div>
 
-      {/* Grid: 2 columns if log is selected, otherwise 1 column */}
-      <div
-        style={{
-          display: "grid",
-          gridTemplateColumns: selectedLog ? "2fr 1.2fr" : "1fr",
-          gap: "20px",
-          transition: "all 0.2s ease",
-        }}
-      >
-        {/* Audit logs table */}
-        <div
-          className="card"
-          style={{
-            display: "flex",
-            flexDirection: "column",
-            padding: "12px",
-            overflow: "hidden",
-          }}
-        >
-          <h3
-            className="card-title"
+            <select
+              className="form-input"
+              style={{ width: "190px", fontSize: "13px" }}
+              value={tenantId}
+              onChange={(e) => setTenantId(e.target.value)}
+            >
+              <option value="">Mọi salon</option>
+              <option value="system">Chỉ hệ thống (không thuộc salon)</option>
+              {tenantOptions.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.name}
+                </option>
+              ))}
+            </select>
+
+            <select
+              className="form-input"
+              style={{ width: "150px", fontSize: "13px" }}
+              value={status}
+              onChange={(e) => setStatus(e.target.value)}
+            >
+              <option value="">Mọi trạng thái</option>
+              <option value="SUCCESS">Thành công</option>
+              <option value="WARN">Cảnh báo</option>
+              <option value="FAILED">Thất bại</option>
+            </select>
+
+            <label style={{ display: "inline-flex", alignItems: "center", gap: "6px", fontSize: "12.5px", color: "var(--text-secondary)" }}>
+              Từ
+              <input
+                type="date"
+                className="form-input"
+                style={{ width: "145px", fontSize: "13px" }}
+                value={from}
+                max={to || undefined}
+                onChange={(e) => setFrom(e.target.value)}
+              />
+            </label>
+
+            <label style={{ display: "inline-flex", alignItems: "center", gap: "6px", fontSize: "12.5px", color: "var(--text-secondary)" }}>
+              Đến
+              <input
+                type="date"
+                className="form-input"
+                style={{ width: "145px", fontSize: "13px" }}
+                value={to}
+                min={from || undefined}
+                onChange={(e) => setTo(e.target.value)}
+              />
+            </label>
+
+            {hasFilter && (
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={clearFilters}
+                style={{ padding: "0 12px", fontSize: "13px" }}
+              >
+                <RotateCcw size={13} />
+                Xóa lọc
+              </button>
+            )}
+          </div>
+        </div>
+
+        {error && <ErrorBanner message={error} onRetry={() => fetchLogs()} />}
+
+        {/* Table Card */}
+        <div className="card" style={{ padding: "0", overflow: "hidden" }}>
+          <div
             style={{
               display: "flex",
+              justifyContent: "space-between",
               alignItems: "center",
-              gap: "8px",
-              padding: "8px 12px",
-              margin: 0,
+              padding: "14px 18px",
+              borderBottom: "1px solid var(--border-color)",
             }}
           >
-            <Terminal size={18} color="var(--color-primary)" />
-            Nhật Ký Hành Động Hệ Thống
-          </h3>
+            <div style={{ display: "flex", alignItems: "center", gap: "8px", fontWeight: 700, fontSize: "14.5px" }}>
+              <Terminal size={17} color="var(--color-primary)" />
+              Nhật Ký Hành Động Hệ Thống
+            </div>
+            <span style={{ fontSize: "12.5px", color: "var(--text-muted)" }}>
+              Đang hiển thị <strong>{logs.length}</strong> bản ghi
+            </span>
+          </div>
 
-          <div
-            className="data-table-container"
-            style={{ border: "none", boxShadow: "none" }}
-          >
+          <div className="admin-table-wrap" style={{ border: "none", borderRadius: 0, boxShadow: "none" }}>
             <table className="data-table">
               <thead>
                 <tr>
@@ -209,227 +285,232 @@ const Logs: React.FC = () => {
                 </tr>
               </thead>
               <tbody>
-                {filteredLogs.map((log) => (
-                  <tr
-                    key={log.id}
-                    onClick={() => setSelectedLog(log)}
-                    style={{
-                      cursor: "pointer",
-                      backgroundColor:
-                        selectedLog?.id === log.id
-                          ? "hsl(210, 40%, 95%)"
-                          : "transparent",
-                    }}
-                  >
-                    <td style={{ fontSize: "12px", whiteSpace: "nowrap" }}>
-                      {formatDateVN(log.timestamp)}
-                    </td>
-                    <td>
-                      <div style={{ fontWeight: 600 }}>{log.actor}</div>
-                      <div
-                        style={{
-                          fontSize: "11px",
-                          color: "var(--text-secondary)",
-                        }}
-                      >
-                        {log.role}
-                      </div>
-                    </td>
-                    <td style={{ fontSize: "12px", color: log.tenantName ? "var(--text-primary)" : "var(--text-muted)" }}>
-                      {log.tenantName ?? "Hệ thống"}
-                    </td>
-                    <td
-                      style={{
-                        fontFamily: "monospace",
-                        fontSize: "12px",
-                        color: "var(--text-secondary)",
-                      }}
-                    >
-                      {log.path}
-                    </td>
-                    <td
-                      style={{
-                        maxWidth: "250px",
-                        overflow: "hidden",
-                        textOverflow: "ellipsis",
-                        whiteSpace: "nowrap",
-                      }}
-                    >
-                      {log.action}
-                    </td>
-                    <td style={{ fontFamily: "monospace", fontSize: "12px" }}>
-                      {log.ip}
-                    </td>
-                    <td>
-                      <span
-                        className="badge"
-                        style={{
-                          backgroundColor:
-                            log.status === "SUCCESS"
-                              ? "var(--color-success-light)"
-                              : log.status === "FAILED"
-                                ? "var(--color-danger-light)"
-                                : "var(--color-warning-light)",
-                          color:
-                            log.status === "SUCCESS"
-                              ? "var(--color-success)"
-                              : log.status === "FAILED"
-                                ? "var(--color-danger)"
-                                : "var(--color-warning)",
-                        }}
-                      >
-                        {log.status}
-                      </span>
-                    </td>
-                  </tr>
-                ))}
-                {filteredLogs.length === 0 && (
+                {loading ? (
+                  <SkeletonTableRows rows={7} cols={7} />
+                ) : logs.length === 0 ? (
                   <tr>
-                    <td
-                      colSpan={7}
-                      style={{
-                        textAlign: "center",
-                        padding: "32px",
-                        color: error
-                          ? "var(--color-danger)"
-                          : "var(--text-secondary)",
-                      }}
-                    >
-                      {loading
-                        ? "Đang tải nhật ký..."
-                        : error || "Chưa có dữ liệu"}
+                    <td colSpan={7} style={{ padding: 0 }}>
+                      <EmptyState
+                        icon={<Terminal size={22} />}
+                        title="Chưa có nhật ký phù hợp"
+                        description={
+                          hasFilter
+                            ? "Thử thay đổi bộ lọc thời gian hoặc từ khóa."
+                            : "Các sự kiện bảo mật và thao tác quản trị sẽ được ghi lại tại đây."
+                        }
+                        action={
+                          hasFilter ? (
+                            <button type="button" className="btn btn-secondary" onClick={clearFilters}>
+                              Xóa bộ lọc
+                            </button>
+                          ) : undefined
+                        }
+                      />
                     </td>
                   </tr>
+                ) : (
+                  logs.map((log) => {
+                    const meta = STATUS_META[log.status] ?? {
+                      label: log.status,
+                      badgeClass: "badge-info",
+                      Icon: Shield,
+                    };
+                    const StatusIcon = meta.Icon;
+                    const isSelected = selectedLog?.id === log.id;
+                    return (
+                      <tr
+                        key={log.id}
+                        onClick={() => setSelectedLog(log)}
+                        style={{
+                          cursor: "pointer",
+                          backgroundColor: isSelected ? "hsl(221, 83%, 97%)" : undefined,
+                        }}
+                      >
+                        <td style={{ fontSize: "12.5px", whiteSpace: "nowrap" }}>
+                          {formatDateVN(log.timestamp)}
+                        </td>
+                        <td>
+                          <div style={{ fontWeight: 600 }}>{log.actor}</div>
+                          <div style={{ fontSize: "11px", color: "var(--text-secondary)" }}>
+                            {log.role}
+                          </div>
+                        </td>
+                        <td
+                          style={{
+                            fontSize: "12.5px",
+                            color: log.tenantName ? "var(--text-primary)" : "var(--text-muted)",
+                          }}
+                        >
+                          {log.tenantName ?? "Hệ thống"}
+                        </td>
+                        <td>
+                          <code
+                            style={{
+                              fontFamily: "monospace",
+                              fontSize: "11.5px",
+                              padding: "2px 6px",
+                              borderRadius: "5px",
+                              backgroundColor: "var(--bg-app)",
+                              border: "1px solid var(--admin-border-subtle)",
+                              color: "var(--text-secondary)",
+                            }}
+                          >
+                            {log.path}
+                          </code>
+                        </td>
+                        <td
+                          style={{
+                            maxWidth: "280px",
+                            overflow: "hidden",
+                            textOverflow: "ellipsis",
+                            whiteSpace: "nowrap",
+                          }}
+                          title={log.action}
+                        >
+                          {log.action}
+                        </td>
+                        <td style={{ fontFamily: "monospace", fontSize: "12px" }}>{log.ip}</td>
+                        <td>
+                          <span
+                            className={`badge ${meta.badgeClass}`}
+                            style={{ display: "inline-flex", alignItems: "center", gap: "4px" }}
+                          >
+                            <StatusIcon size={12} />
+                            {meta.label}
+                          </span>
+                        </td>
+                      </tr>
+                    );
+                  })
                 )}
               </tbody>
             </table>
           </div>
-          {error && logs.length > 0 && (
-            <div style={{ color: "var(--color-danger)", fontSize: "13px", padding: "8px 12px" }}>{error}</div>
-          )}
-          {nextCursor && (
-            <button
-              className="btn btn-secondary"
-              style={{ alignSelf: "center", margin: "12px 0 4px" }}
-              onClick={() => fetchLogs(nextCursor)}
-              disabled={loadingMore}
-            >
-              {loadingMore ? "Đang tải…" : "Tải thêm"}
-            </button>
-          )}
-        </div>
 
-        {/* Selected Log JSON detail view card panel */}
-        {selectedLog && (
-          <div
-            className="card animate-fade-in"
-            style={{
-              display: "flex",
-              flexDirection: "column",
-              height: "fit-content",
-            }}
-          >
+          {nextCursor && (
             <div
               style={{
                 display: "flex",
-                justifyContent: "space-between",
-                alignItems: "center",
-                borderBottom: "1px solid var(--border-color)",
-                paddingBottom: "12px",
-                marginBottom: "16px",
+                justifyContent: "center",
+                padding: "14px",
+                borderTop: "1px solid var(--border-color)",
               }}
             >
-              <div
-                style={{ display: "flex", alignItems: "center", gap: "8px" }}
-              >
-                <Shield size={18} color="var(--color-primary)" />
-                <h4 style={{ margin: 0, fontSize: "14px", fontWeight: 600 }}>
-                  Chi Tiết Giao Dịch API
-                </h4>
-              </div>
               <button
-                onClick={() => setSelectedLog(null)}
-                style={{
-                  background: "none",
-                  border: "none",
-                  cursor: "pointer",
-                  fontSize: "12px",
-                  color: "var(--text-secondary)",
-                  fontWeight: 500,
-                }}
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => fetchLogs(nextCursor)}
+                disabled={loadingMore}
               >
-                Đóng
+                {loadingMore ? "Đang tải thêm…" : "Tải thêm bản ghi"}
               </button>
             </div>
-
-            <div
-              style={{
-                display: "flex",
-                flexDirection: "column",
-                gap: "12px",
-                fontSize: "13px",
-              }}
-            >
-              <div>
-                <strong style={{ color: "var(--text-secondary)" }}>
-                  ID Log:
-                </strong>
-                <span style={{ fontFamily: "monospace", marginLeft: "8px" }}>
-                  {selectedLog.id}
-                </span>
-              </div>
-              <div>
-                <strong style={{ color: "var(--text-secondary)" }}>
-                  Tác nhân:
-                </strong>
-                <span style={{ marginLeft: "8px" }}>
-                  {selectedLog.actor} ({selectedLog.role})
-                </span>
-              </div>
-              <div>
-                <strong style={{ color: "var(--text-secondary)" }}>Salon:</strong>
-                <span style={{ marginLeft: "8px" }}>{selectedLog.tenantName ?? "Hệ thống"}</span>
-              </div>
-              <div>
-                <strong style={{ color: "var(--text-secondary)" }}>
-                  IP & Giao thức:
-                </strong>
-                <span style={{ fontFamily: "monospace", marginLeft: "8px" }}>
-                  {selectedLog.ip} - {selectedLog.path}
-                </span>
-              </div>
-
-              {/* Code JSON box block */}
-              <div style={{ marginTop: "10px" }}>
-                <strong
-                  style={{
-                    color: "var(--text-secondary)",
-                    display: "block",
-                    marginBottom: "6px",
-                  }}
-                >
-                  Payload dữ liệu gửi lên (Request JSON):
-                </strong>
-                <pre
-                  style={{
-                    backgroundColor: "hsl(215, 25%, 12%)",
-                    color: "hsl(142, 71%, 75%)",
-                    padding: "12px",
-                    borderRadius: "var(--radius-sm)",
-                    fontFamily: "monospace",
-                    fontSize: "11px",
-                    overflowX: "auto",
-                    margin: 0,
-                  }}
-                >
-                  {JSON.stringify(JSON.parse(selectedLog.payload), null, 2)}
-                </pre>
-              </div>
-            </div>
-          </div>
-        )}
+          )}
+        </div>
       </div>
-    </div>
+
+      {/* Slide-over Detail Drawer */}
+      {selectedLog &&
+        createPortal(
+          <>
+            <div className="admin-drawer-backdrop" onClick={() => setSelectedLog(null)} />
+            <aside className="admin-drawer-panel" aria-label="Chi tiết nhật ký">
+              <div
+                style={{
+                  padding: "18px 22px",
+                  borderBottom: "1px solid var(--border-color)",
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  flexShrink: 0,
+                }}
+              >
+                <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+                  <Shield size={18} color="var(--color-primary)" />
+                  <h3 style={{ margin: 0, fontSize: "16px", fontWeight: 700 }}>
+                    Chi Tiết Nhật Ký API
+                  </h3>
+                </div>
+                <button
+                  type="button"
+                  className="admin-icon-btn"
+                  onClick={() => setSelectedLog(null)}
+                  aria-label="Đóng"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+
+              <div
+                style={{
+                  padding: "20px 22px",
+                  overflowY: "auto",
+                  flex: 1,
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: "14px",
+                  fontSize: "13px",
+                }}
+              >
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px" }}>
+                  <div>
+                    <div style={{ fontSize: "11px", color: "var(--text-muted)" }}>ID Log</div>
+                    <div style={{ fontFamily: "monospace", fontWeight: 600 }}>{selectedLog.id}</div>
+                  </div>
+                  <CopyButton value={selectedLog.id} />
+                </div>
+
+                <div>
+                  <div style={{ fontSize: "11px", color: "var(--text-muted)" }}>Thời gian</div>
+                  <div style={{ fontWeight: 600 }}>{formatDateVN(selectedLog.timestamp)}</div>
+                </div>
+
+                <div>
+                  <div style={{ fontSize: "11px", color: "var(--text-muted)" }}>Tác nhân</div>
+                  <div style={{ fontWeight: 600 }}>
+                    {selectedLog.actor} ({selectedLog.role})
+                  </div>
+                </div>
+
+                <div>
+                  <div style={{ fontSize: "11px", color: "var(--text-muted)" }}>Salon</div>
+                  <div style={{ fontWeight: 600 }}>{selectedLog.tenantName ?? "Hệ thống"}</div>
+                </div>
+
+                <div>
+                  <div style={{ fontSize: "11px", color: "var(--text-muted)" }}>Hành động</div>
+                  <div style={{ fontWeight: 600, lineHeight: 1.45 }}>{selectedLog.action}</div>
+                </div>
+
+                <div>
+                  <div style={{ fontSize: "11px", color: "var(--text-muted)" }}>IP & Đường dẫn</div>
+                  <div style={{ fontFamily: "monospace", fontSize: "12.5px", wordBreak: "break-all" }}>
+                    {selectedLog.ip} · {selectedLog.path}
+                  </div>
+                </div>
+
+                <div>
+                  <div
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      marginBottom: "8px",
+                    }}
+                  >
+                    <span style={{ fontSize: "12px", fontWeight: 700, color: "var(--text-secondary)" }}>
+                      Payload dữ liệu (Request JSON)
+                    </span>
+                    <CopyButton value={formatPayloadSafe(selectedLog.payload)} label="Sao chép JSON" />
+                  </div>
+                  <pre className="admin-code-block">{formatPayloadSafe(selectedLog.payload)}</pre>
+                </div>
+              </div>
+            </aside>
+          </>,
+          document.body,
+        )}
+    </>
   );
 };
 

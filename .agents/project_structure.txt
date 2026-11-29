@@ -93,28 +93,41 @@ C:.
 |   |   +---src
 |   |   |   +---App.tsx
 |   |   |   +---components
+|   |   |   |   +---AdminProfileModal.tsx
 |   |   |   |   +---Layout.tsx
 |   |   |   |   +---Sidebar.tsx
 |   |   |   |   +---ToastContainer.tsx
-|   |   |   |   \---Topbar.tsx
+|   |   |   |   +---Topbar.tsx
+|   |   |   |   \---ui
+|   |   |   |       +---ConfirmDialog.tsx
+|   |   |   |       +---Modal.tsx
+|   |   |   |       +---PasswordInput.tsx
+|   |   |   |       \---StateViews.tsx
 |   |   |   +---hooks
+|   |   |   |   +---useAdminNotifications.ts
 |   |   |   |   \---useWebSocket.ts
 |   |   |   +---index.css
 |   |   |   +---main.tsx
-|   |   |   \---pages
-|   |   |       +---Dashboard.tsx
-|   |   |       +---Logs.tsx
-|   |   |       +---Settings.tsx
-|   |   |       +---Subscriptions.tsx
-|   |   |       \---Tenants
-|   |   |           +---components
-|   |   |           |   +---TenantDrawer.tsx
-|   |   |           |   +---TenantFilters.tsx
-|   |   |           |   +---TenantKPIs.tsx
-|   |   |           |   +---TenantModals.tsx
-|   |   |           |   \---TenantTable.tsx
-|   |   |           +---index.tsx
-|   |   |           \---types.ts
+|   |   |   +---pages
+|   |   |   |   +---Dashboard.tsx
+|   |   |   |   +---Login.tsx
+|   |   |   |   +---Logs.tsx
+|   |   |   |   +---Settings.tsx
+|   |   |   |   +---Subscriptions.tsx
+|   |   |   |   \---Tenants
+|   |   |   |       +---components
+|   |   |   |       |   +---OwnerAccountCard.tsx
+|   |   |   |       |   +---TenantDrawer.tsx
+|   |   |   |       |   +---TenantFilters.tsx
+|   |   |   |       |   +---TenantKPIs.tsx
+|   |   |   |       |   +---TenantModals.tsx
+|   |   |   |       |   \---TenantTable.tsx
+|   |   |   |       +---index.tsx
+|   |   |   |       \---types.ts
+|   |   |   +---styles
+|   |   |   |   \---admin-ui.css
+|   |   |   \---utils
+|   |   |       \---adminAuth.ts
 |   |   +---tsconfig.json
 |   |   \---vite.config.ts
 |   \---tenant-portal  <-- Ứng dụng quản trị Salon cho Chủ salon / Quản lý / Thu ngân (React + Vite)

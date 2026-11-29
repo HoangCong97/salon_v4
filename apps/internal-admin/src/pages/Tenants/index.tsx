@@ -1,7 +1,5 @@
 import React, { useState, useEffect } from "react";
-import { formatCurrencyVND } from "@salon/shared-utils";
-
-import { TenantData, PlanData, planDaysLeft } from "./types";
+import { TenantData, PlanData, TenantInvoice, CreatedCredentials, planDaysLeft } from "./types";
 import { TenantKPIs } from "./components/TenantKPIs";
 import { TenantFilters } from "./components/TenantFilters";
 import { TenantTable } from "./components/TenantTable";
@@ -9,44 +7,55 @@ import { TenantDrawer } from "./components/TenantDrawer";
 import { TenantModals } from "./components/TenantModals";
 import { API_BASE, adminFetch } from "../../utils/adminAuth";
 import { useWebSocket } from "../../hooks/useWebSocket";
+import { showToast } from "../../components/ToastContainer";
+import { ConfirmDialog } from "../../components/ui/ConfirmDialog";
+import { ErrorBanner } from "../../components/ui/StateViews";
 
 const Tenants: React.FC<{ externalSearch?: { term: string; at: number } | null }> = ({
   externalSearch,
 }) => {
-  // Database States
   const [tenants, setTenants] = useState<TenantData[]>([]);
   const [plans, setPlans] = useState<PlanData[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
-  // Selected Tenant details for Drawer
   const [selectedTenant, setSelectedTenant] = useState<TenantData | null>(null);
   const [drawerTab, setDrawerTab] = useState<"general" | "invoices">("general");
-  const [tenantInvoices, setTenantInvoices] = useState<any[]>([]);
+  const [tenantInvoices, setTenantInvoices] = useState<TenantInvoice[]>([]);
   const [loadingInvoices, setLoadingInvoices] = useState(false);
 
-  // Filters State
   const [filterPlan, setFilterPlan] = useState<string>("ALL");
   const [filterStatus, setFilterStatus] = useState<string>("ALL");
   const [filterExpiry, setFilterExpiry] = useState<string>("ALL");
   const [searchQuery, setSearchQuery] = useState<string>(externalSearch?.term ?? "");
 
-  // Tìm từ ô "Tìm nhanh" trên Topbar
   useEffect(() => {
     if (externalSearch) setSearchQuery(externalSearch.term);
   }, [externalSearch?.at]);
 
-  // Pagination State
   const [currentPage, setCurrentPage] = useState<number>(1);
   const [pageSize, setPageSize] = useState<number>(10);
 
-  // Modals visibility toggles
+  // Modals & action states
   const [showAddModal, setShowAddModal] = useState(false);
+  const [addError, setAddError] = useState<string | null>(null);
+  const [creating, setCreating] = useState(false);
+  const [createdCredentials, setCreatedCredentials] = useState<CreatedCredentials | null>(null);
+
   const [showEditModal, setShowEditModal] = useState(false);
+  const [editError, setEditError] = useState<string | null>(null);
+  const [updating, setUpdating] = useState(false);
+
   const [showPlanModal, setShowPlanModal] = useState(false);
+  const [updatingPlan, setUpdatingPlan] = useState(false);
+
   const [showDeleteConfirmModal, setShowDeleteConfirmModal] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [togglingId, setTogglingId] = useState<string | null>(null);
 
+  const [impersonateTarget, setImpersonateTarget] = useState<TenantData | null>(null);
+  const [impersonating, setImpersonating] = useState(false);
 
-  // Form State for creating a new Salon
   const [newSalon, setNewSalon] = useState({
     name: "",
     owner: "",
@@ -58,7 +67,6 @@ const Tenants: React.FC<{ externalSearch?: { term: string; at: number } | null }
     confirmPassword: "",
   });
 
-  // Form State for editing an existing Salon
   const [editingTenant, setEditingTenant] = useState<TenantData | null>(null);
   const [editForm, setEditForm] = useState({
     name: "",
@@ -68,13 +76,9 @@ const Tenants: React.FC<{ externalSearch?: { term: string; at: number } | null }
     address: "",
   });
 
-  // Form State for plan updating
   const [tempPlan, setTempPlan] = useState<string>("FREE");
-
-  // Tenant marked for deletion
   const [tenantToDelete, setTenantToDelete] = useState<TenantData | null>(null);
 
-  // Reset page number on filter changes
   useEffect(() => {
     setCurrentPage(1);
   }, [searchQuery, filterPlan, filterStatus, filterExpiry, pageSize]);
@@ -82,26 +86,22 @@ const Tenants: React.FC<{ externalSearch?: { term: string; at: number } | null }
   const fetchData = async () => {
     try {
       setLoading(true);
-      // Fetch plans first
-      const plansRes = await adminFetch(
-        `${API_BASE}/super-admin/plans`,
-      );
-      let loadedPlans: PlanData[] = [];
-      if (plansRes.ok) {
-        loadedPlans = await plansRes.json();
-        setPlans(loadedPlans);
-      }
+      setLoadError(null);
+      const [plansRes, tenantsRes] = await Promise.all([
+        adminFetch(`${API_BASE}/super-admin/plans`),
+        adminFetch(`${API_BASE}/super-admin/tenants`),
+      ]);
 
-      // Fetch tenants
-      const tenantsRes = await adminFetch(
-        `${API_BASE}/super-admin/tenants`,
-      );
-      if (tenantsRes.ok) {
-        const tenantsData = await tenantsRes.json();
-        setTenants(tenantsData);
+      if (plansRes.ok) {
+        setPlans(await plansRes.json());
       }
-    } catch (error) {
-      console.error("Failed to fetch administration data:", error);
+      if (!tenantsRes.ok) {
+        const err = await tenantsRes.json().catch(() => null);
+        throw new Error(err?.message || `HTTP ${tenantsRes.status}`);
+      }
+      setTenants(await tenantsRes.json());
+    } catch (err: unknown) {
+      setLoadError(err instanceof Error ? err.message : "Không tải được danh sách Salon.");
     } finally {
       setLoading(false);
     }
@@ -111,7 +111,6 @@ const Tenants: React.FC<{ externalSearch?: { term: string; at: number } | null }
     fetchData();
   }, []);
 
-  // Trạng thái salon đổi từ nơi khác (vd. duyệt hóa đơn tự kích hoạt lại salon) → cập nhật tại chỗ
   useWebSocket((event, data) => {
     if (event !== "tenant.status-updated" || !data?.id) return;
     setTenants((prev) =>
@@ -122,19 +121,13 @@ const Tenants: React.FC<{ externalSearch?: { term: string; at: number } | null }
     );
   });
 
-  // Fetch invoices for the selected tenant when Tab shifts to invoices
   const fetchTenantInvoices = async (tenantId: string) => {
     try {
       setLoadingInvoices(true);
-      const res = await adminFetch(
-        `${API_BASE}/super-admin/tenants/${tenantId}/invoices`,
-      );
-      if (res.ok) {
-        const data = await res.json();
-        setTenantInvoices(data);
-      }
-    } catch (error) {
-      console.error("Failed to fetch tenant invoices:", error);
+      const res = await adminFetch(`${API_BASE}/super-admin/tenants/${tenantId}/invoices`);
+      if (res.ok) setTenantInvoices(await res.json());
+    } catch {
+      showToast("Không tải được lịch sử hóa đơn của salon.", "error");
     } finally {
       setLoadingInvoices(false);
     }
@@ -142,16 +135,13 @@ const Tenants: React.FC<{ externalSearch?: { term: string; at: number } | null }
 
   useEffect(() => {
     if (selectedTenant) {
-      if (drawerTab === "invoices") {
-        fetchTenantInvoices(selectedTenant.id);
-      }
+      if (drawerTab === "invoices") fetchTenantInvoices(selectedTenant.id);
     } else {
       setDrawerTab("general");
       setTenantInvoices([]);
     }
   }, [selectedTenant, drawerTab]);
 
-  // Map plan code to a beautiful badge and title
   const getPlanDetails = (planCode: string) => {
     const code = (planCode || "FREE").toUpperCase();
     const plan = plans.find((p) => p.code.toUpperCase() === code);
@@ -159,7 +149,7 @@ const Tenants: React.FC<{ externalSearch?: { term: string; at: number } | null }
     if (code === "FREE") {
       return {
         name: "Dùng thử (Free)",
-        bgColor: "hsl(210, 20%, 90%)",
+        bgColor: "hsl(210, 20%, 92%)",
         color: "hsl(215, 25%, 35%)",
         price: 0,
       };
@@ -199,45 +189,54 @@ const Tenants: React.FC<{ externalSearch?: { term: string; at: number } | null }
 
   const toggleTenantStatus = async (id: string) => {
     const tenant = tenants.find((t) => t.id === id);
-    if (!tenant) return;
+    if (!tenant || togglingId) return;
     const newStatus = tenant.status === "ACTIVE" ? "SUSPENDED" : "ACTIVE";
+    setTogglingId(id);
     try {
-      const res = await adminFetch(
-        `${API_BASE}/super-admin/tenants/${id}/status`,
-        {
-          method: "PUT",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ status: newStatus }),
-        },
-      );
+      const res = await adminFetch(`${API_BASE}/super-admin/tenants/${id}/status`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status: newStatus }),
+      });
       const updated = await res.json().catch(() => null);
       if (!res.ok) {
-        alert(updated?.message || "Không đổi được trạng thái salon");
+        showToast(updated?.message || "Không đổi được trạng thái salon", "error");
         return;
       }
       setTenants((prev) => prev.map((t) => (t.id === id ? updated : t)));
       if (selectedTenant && selectedTenant.id === id) setSelectedTenant(updated);
-    } catch (error) {
-      console.error("Failed to toggle tenant status:", error);
+      showToast(
+        newStatus === "ACTIVE"
+          ? `Đã kích hoạt lại salon "${tenant.name}".`
+          : `Đã tạm khóa salon "${tenant.name}".`,
+        newStatus === "ACTIVE" ? "success" : "warning",
+      );
+    } catch {
+      showToast("Không kết nối được máy chủ.", "error");
+    } finally {
+      setTogglingId(null);
     }
   };
 
   const handleCreateSalon = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newSalon.name || !newSalon.owner || !newSalon.phone) {
-      alert("Vui lòng nhập tên salon, tên chủ sở hữu và số điện thoại!");
+    setAddError(null);
+    if (!newSalon.name.trim() || !newSalon.owner.trim() || !newSalon.phone.trim()) {
+      setAddError("Vui lòng nhập tên salon, tên chủ sở hữu và số điện thoại.");
       return;
     }
     if (newSalon.password.length < 6) {
-      alert("Mật khẩu của chủ salon phải có ít nhất 6 ký tự!");
+      setAddError("Mật khẩu của chủ salon phải có ít nhất 6 ký tự.");
       return;
     }
     if (newSalon.password !== newSalon.confirmPassword) {
-      alert("Mật khẩu nhập lại không khớp!");
+      setAddError("Mật khẩu nhập lại không khớp.");
       return;
     }
 
+    setCreating(true);
     try {
+      const submittedPassword = newSalon.password;
       const res = await adminFetch(`${API_BASE}/super-admin/tenants`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -248,36 +247,41 @@ const Tenants: React.FC<{ externalSearch?: { term: string; at: number } | null }
           email: newSalon.email,
           plan: newSalon.plan,
           address: newSalon.address,
-          password: newSalon.password,
+          password: submittedPassword,
         }),
       });
-      if (res.ok) {
-        const created = await res.json();
-        setTenants((prev) => [created, ...prev]);
-        setShowAddModal(false);
-        setNewSalon({
-          name: "",
-          owner: "",
-          phone: "",
-          email: "",
-          plan: "FREE",
-          address: "",
-          password: "",
-          confirmPassword: "",
-        });
-        alert(
-          `Đã tạo salon "${created.name}".\n\nThông tin đăng nhập của chủ salon:\n• Cửa hàng: ${created.phone}\n• ID đăng nhập: ${created.ownerLoginId}\n• Mật khẩu: mật khẩu bạn vừa nhập`,
-        );
-      } else {
-        const err = await res.json().catch(() => null);
-        alert(err?.message || "Lỗi khi thêm Salon mới!");
+      const data = await res.json().catch(() => null);
+      if (!res.ok) {
+        setAddError(data?.message || "Lỗi khi thêm Salon mới.");
+        return;
       }
-    } catch (error) {
-      console.error("Failed to create tenant:", error);
+      setTenants((prev) => [data, ...prev]);
+      setShowAddModal(false);
+      setNewSalon({
+        name: "",
+        owner: "",
+        phone: "",
+        email: "",
+        plan: "FREE",
+        address: "",
+        password: "",
+        confirmPassword: "",
+      });
+      setCreatedCredentials({
+        salonName: data.name,
+        phone: data.phone,
+        ownerLoginId: data.ownerLoginId,
+        password: submittedPassword,
+      });
+    } catch {
+      setAddError("Không kết nối được máy chủ.");
+    } finally {
+      setCreating(false);
     }
   };
 
   const openEditModal = (tenant: TenantData) => {
+    setEditError(null);
     setEditingTenant(tenant);
     setEditForm({
       name: tenant.name,
@@ -292,69 +296,62 @@ const Tenants: React.FC<{ externalSearch?: { term: string; at: number } | null }
   const handleUpdateTenant = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingTenant) return;
-
+    setEditError(null);
+    setUpdating(true);
     try {
-      const res = await adminFetch(
-        `${API_BASE}/super-admin/tenants/${editingTenant.id}`,
-        {
-          method: "PUT",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            name: editForm.name,
-            owner: editForm.owner,
-            phone: editForm.phone,
-            email: editForm.email,
-            address: editForm.address,
-          }),
-        },
-      );
-
+      const res = await adminFetch(`${API_BASE}/super-admin/tenants/${editingTenant.id}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(editForm),
+      });
       const updated = await res.json().catch(() => null);
       if (!res.ok) {
-        alert(updated?.message || "Lỗi khi cập nhật thông tin Salon!");
+        setEditError(updated?.message || "Lỗi khi cập nhật thông tin Salon.");
         return;
       }
-      setTenants((prev) =>
-        prev.map((t) => (t.id === editingTenant.id ? updated : t)),
-      );
+      setTenants((prev) => prev.map((t) => (t.id === editingTenant.id ? updated : t)));
       if (selectedTenant && selectedTenant.id === editingTenant.id) {
         setSelectedTenant(updated);
       }
       setShowEditModal(false);
       setEditingTenant(null);
       if (updated.phoneChanged) {
-        alert(
-          `Đã đổi SĐT salon thành ${updated.phone}.\n\nChủ salon và nhân viên cần nhập SĐT mới ở ô "Cửa hàng" khi đăng nhập. ID đăng nhập và mật khẩu giữ nguyên.`,
+        showToast(
+          `Đã đổi SĐT salon thành ${updated.phone}. Chủ salon và nhân viên dùng SĐT mới ở ô "Cửa hàng" khi đăng nhập.`,
+          "warning",
         );
+      } else {
+        showToast(`Đã cập nhật thông tin salon "${updated.name}".`, "success");
       }
-    } catch (error) {
-      console.error("Failed to update tenant:", error);
+    } catch {
+      setEditError("Không kết nối được máy chủ.");
+    } finally {
+      setUpdating(false);
     }
   };
 
   const handleUpdatePlan = async () => {
     if (!selectedTenant) return;
+    setUpdatingPlan(true);
     try {
-      const res = await adminFetch(
-        `${API_BASE}/super-admin/tenants/${selectedTenant.id}/plan`,
-        {
-          method: "PUT",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ planCode: tempPlan.toUpperCase() }),
-        },
-      );
+      const res = await adminFetch(`${API_BASE}/super-admin/tenants/${selectedTenant.id}/plan`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ planCode: tempPlan.toUpperCase() }),
+      });
       const updated = await res.json().catch(() => null);
       if (!res.ok) {
-        alert(updated?.message || "Không đổi được gói");
+        showToast(updated?.message || "Không đổi được gói", "error");
         return;
       }
-      setTenants((prev) =>
-        prev.map((t) => (t.id === selectedTenant.id ? updated : t)),
-      );
+      setTenants((prev) => prev.map((t) => (t.id === selectedTenant.id ? updated : t)));
       setSelectedTenant(updated);
       setShowPlanModal(false);
-    } catch (error) {
-      console.error("Failed to update tenant plan:", error);
+      showToast(`Đã đổi gói salon "${updated.name}" sang ${updated.plan}.`, "success");
+    } catch {
+      showToast("Không kết nối được máy chủ.", "error");
+    } finally {
+      setUpdatingPlan(false);
     }
   };
 
@@ -365,41 +362,35 @@ const Tenants: React.FC<{ externalSearch?: { term: string; at: number } | null }
 
   const handleDeleteTenant = async () => {
     if (!tenantToDelete) return;
+    setDeleting(true);
     try {
-      const res = await adminFetch(
-        `${API_BASE}/super-admin/tenants/${tenantToDelete.id}`,
-        {
-          method: "DELETE",
-        },
-      );
+      const res = await adminFetch(`${API_BASE}/super-admin/tenants/${tenantToDelete.id}`, {
+        method: "DELETE",
+      });
       if (res.ok) {
+        const deletedName = tenantToDelete.name;
         setTenants((prev) => prev.filter((t) => t.id !== tenantToDelete.id));
         if (selectedTenant && selectedTenant.id === tenantToDelete.id) {
           setSelectedTenant(null);
         }
         setShowDeleteConfirmModal(false);
         setTenantToDelete(null);
+        showToast(`Đã xóa salon "${deletedName}".`, "success");
       } else {
         const err = await res.json().catch(() => null);
-        alert(err?.message || "Không thể xóa Salon!");
+        showToast(err?.message || "Không thể xóa Salon.", "error");
       }
-    } catch (error) {
-      console.error("Failed to delete tenant:", error);
+    } catch {
+      showToast("Không kết nối được máy chủ.", "error");
+    } finally {
+      setDeleting(false);
     }
   };
 
-  // Đăng nhập thay chủ salon: xin mã dùng một lần (60 giây) rồi mở tenant-portal với mã đó
-  const triggerImpersonate = async (tenant: TenantData) => {
-    if (
-      !window.confirm(
-        `Đăng nhập thay chủ salon "${tenant.name}"?
-
-Phiên kéo dài 30 phút với đầy đủ quyền của chủ salon và được ghi vào Nhật ký hệ thống.`,
-      )
-    ) {
-      return;
-    }
-    // Mở tab ngay trong sự kiện click để không bị trình duyệt chặn popup
+  const executeImpersonate = async () => {
+    if (!impersonateTarget) return;
+    const tenant = impersonateTarget;
+    setImpersonating(true);
     const win = window.open("about:blank", "_blank");
     try {
       const res = await adminFetch(`${API_BASE}/super-admin/tenants/${tenant.id}/impersonate`, {
@@ -408,7 +399,7 @@ Phiên kéo dài 30 phút với đầy đủ quyền của chủ salon và đư�
       const data = await res.json().catch(() => null);
       if (!res.ok) {
         win?.close();
-        alert(data?.message || "Không đăng nhập thay được");
+        showToast(data?.message || "Không đăng nhập thay được", "error");
         return;
       }
       const url = new URL(import.meta.env.VITE_TENANT_PORTAL_URL || "http://localhost:3002");
@@ -419,19 +410,33 @@ Phiên kéo dài 30 phút với đầy đủ quyền của chủ salon và đư�
       } else {
         window.location.assign(url.toString());
       }
-    } catch (error) {
+      setImpersonateTarget(null);
+    } catch {
       win?.close();
-      alert("Không kết nối được máy chủ");
+      showToast("Không kết nối được máy chủ.", "error");
+    } finally {
+      setImpersonating(false);
     }
   };
 
-  // Filter salons logic
+  const resetFilters = () => {
+    setSearchQuery("");
+    setFilterPlan("ALL");
+    setFilterStatus("ALL");
+    setFilterExpiry("ALL");
+  };
+
+  const hasActiveFilter = Boolean(
+    searchQuery || filterPlan !== "ALL" || filterStatus !== "ALL" || filterExpiry !== "ALL",
+  );
+
   const filteredTenants = tenants.filter((t) => {
+    const q = searchQuery.toLowerCase();
     const matchesSearch =
-      t.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      t.owner.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      t.name.toLowerCase().includes(q) ||
+      t.owner.toLowerCase().includes(q) ||
       t.phone.includes(searchQuery) ||
-      t.id.toLowerCase().includes(searchQuery.toLowerCase());
+      t.id.toLowerCase().includes(q);
 
     const matchesPlan =
       filterPlan === "ALL" || t.plan.toUpperCase() === filterPlan.toUpperCase();
@@ -445,20 +450,14 @@ Phiên kéo dài 30 phút với đầy đủ quyền của chủ salon và đư�
     return matchesSearch && matchesPlan && matchesStatus && matchesExpiry;
   });
 
-  // Dynamic calculations for KPI stats cards
   const totalTenantsCount = tenants.length;
-  const activeTenantsCount = tenants.filter(
-    (t) => t.status === "ACTIVE",
-  ).length;
-  const suspendedTenantsCount = tenants.filter(
-    (t) => t.status === "SUSPENDED",
-  ).length;
+  const activeTenantsCount = tenants.filter((t) => t.status === "ACTIVE").length;
+  const suspendedTenantsCount = tenants.filter((t) => t.status === "SUSPENDED").length;
 
   const mrr = tenants
     .filter((t) => t.status === "ACTIVE" && t.planStatus !== "EXPIRED")
     .reduce((sum, t) => sum + getPlanDetails(t.plan).price, 0);
 
-  // Pagination logic
   const totalRecords = filteredTenants.length;
   const totalPages = Math.ceil(totalRecords / pageSize) || 1;
   const paginatedTenants = filteredTenants.slice(
@@ -467,24 +466,18 @@ Phiên kéo dài 30 phút với đầy đủ quyền của chủ salon và đư�
   );
 
   return (
-    <div
-      className="animate-fade-in"
-      style={{
-        display: "flex",
-        flexDirection: "column",
-        gap: "24px",
-        height: "100%",
-      }}
-    >
-      {/* KPIs Section */}
+    <div className="animate-fade-in" style={{ display: "flex", flexDirection: "column", gap: "20px" }}>
+      {loadError && <ErrorBanner message={loadError} onRetry={fetchData} />}
+
       <TenantKPIs
         mrr={mrr}
         totalTenantsCount={totalTenantsCount}
         activeTenantsCount={activeTenantsCount}
         suspendedTenantsCount={suspendedTenantsCount}
+        activeStatusFilter={filterStatus}
+        onSelectStatusFilter={setFilterStatus}
       />
 
-      {/* Filter and search action bar */}
       <TenantFilters
         searchQuery={searchQuery}
         setSearchQuery={setSearchQuery}
@@ -495,10 +488,13 @@ Phiên kéo dài 30 phút với đầy đủ quyền của chủ salon và đư�
         filterExpiry={filterExpiry}
         setFilterExpiry={setFilterExpiry}
         plans={plans}
-        onOpenAddModal={() => setShowAddModal(true)}
+        onOpenAddModal={() => {
+          setAddError(null);
+          setShowAddModal(true);
+        }}
+        onResetFilters={resetFilters}
       />
 
-      {/* Main Table view */}
       <TenantTable
         loading={loading}
         paginatedTenants={paginatedTenants}
@@ -508,15 +504,21 @@ Phiên kéo dài 30 phút với đầy đủ quyền của chủ salon và đư�
         setPageSize={setPageSize}
         totalPages={totalPages}
         filteredTenantsLength={totalRecords}
+        hasActiveFilter={hasActiveFilter}
+        togglingId={togglingId}
         getPlanDetails={getPlanDetails}
         onSelectTenant={setSelectedTenant}
         onOpenEditModal={openEditModal}
-        onTriggerImpersonate={triggerImpersonate}
+        onTriggerImpersonate={setImpersonateTarget}
         onToggleStatus={toggleTenantStatus}
         onConfirmDelete={confirmDeleteTenant}
+        onResetFilters={resetFilters}
+        onOpenAddModal={() => {
+          setAddError(null);
+          setShowAddModal(true);
+        }}
       />
 
-      {/* Detail Drawer overlay with React Portal */}
       <TenantDrawer
         selectedTenant={selectedTenant}
         onClose={() => setSelectedTenant(null)}
@@ -525,7 +527,7 @@ Phiên kéo dài 30 phút với đầy đủ quyền của chủ salon và đư�
         tenantInvoices={tenantInvoices}
         loadingInvoices={loadingInvoices}
         getPlanDetails={getPlanDetails}
-        onTriggerImpersonate={triggerImpersonate}
+        onTriggerImpersonate={setImpersonateTarget}
         onOpenEditModal={(t) => {
           setSelectedTenant(null);
           openEditModal(t);
@@ -541,19 +543,22 @@ Phiên kéo dài 30 phút với đầy đủ quyền của chủ salon và đư�
         }}
       />
 
-      {/* All Modals */}
       <TenantModals
         showAddModal={showAddModal}
         setShowAddModal={setShowAddModal}
         newSalon={newSalon}
         setNewSalon={setNewSalon}
         plans={plans}
+        addError={addError}
+        creating={creating}
         handleCreateSalon={handleCreateSalon}
         showEditModal={showEditModal}
         setShowEditModal={setShowEditModal}
         editingTenant={editingTenant}
         editForm={editForm}
         setEditForm={setEditForm}
+        editError={editError}
+        updating={updating}
         handleUpdateTenant={handleUpdateTenant}
         showPlanModal={showPlanModal}
         setShowPlanModal={setShowPlanModal}
@@ -561,29 +566,35 @@ Phiên kéo dài 30 phút với đầy đủ quyền của chủ salon và đư�
         tempPlan={tempPlan}
         setTempPlan={setTempPlan}
         getPlanDetails={getPlanDetails}
+        updatingPlan={updatingPlan}
         handleUpdatePlan={handleUpdatePlan}
         showDeleteConfirmModal={showDeleteConfirmModal}
         setShowDeleteConfirmModal={setShowDeleteConfirmModal}
         tenantToDelete={tenantToDelete}
+        deleting={deleting}
         handleDeleteTenant={handleDeleteTenant}
+        createdCredentials={createdCredentials}
+        onCloseCredentials={() => setCreatedCredentials(null)}
       />
 
-      {/* Embedded Animations Styles */}
-      <style>{`
-        @keyframes pulse {
-          0% { box-shadow: 0 0 0 0 rgba(59, 130, 246, 0.4); transform: scale(1); }
-          70% { box-shadow: 0 0 0 15px rgba(59, 130, 246, 0); transform: scale(1.05); }
-          100% { box-shadow: 0 0 0 0 rgba(59, 130, 246, 0); transform: scale(1); }
+      <ConfirmDialog
+        open={Boolean(impersonateTarget)}
+        onClose={() => setImpersonateTarget(null)}
+        onConfirm={executeImpersonate}
+        title="Đăng nhập thay chủ salon"
+        variant="warning"
+        confirmLabel="Mở phiên đăng nhập"
+        loading={impersonating}
+        description={
+          impersonateTarget && (
+            <>
+              Bạn sắp mở Tenant Portal dưới quyền chủ salon{" "}
+              <strong>"{impersonateTarget.name}"</strong>. Phiên có hiệu lực trong{" "}
+              <strong>30 phút</strong> và được ghi nhận vào Nhật ký hệ thống.
+            </>
+          )
         }
-        @keyframes secureScale {
-          from { transform: scale(0.6); opacity: 0; }
-          to { transform: scale(1); opacity: 1; }
-        }
-        @keyframes secureSpin {
-          from { transform: rotate(0deg); }
-          to { transform: rotate(360deg); }
-        }
-      `}</style>
+      />
     </div>
   );
 };

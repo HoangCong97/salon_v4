@@ -45,11 +45,9 @@ class WebSocketService {
       } catch (e) {}
     }
 
-    console.log("Connecting to WebSocket...");
     this.ws = new WebSocket(this.url);
 
     this.ws.onopen = () => {
-      console.log("✅ WebSocket connection established successfully.");
       this.setConnected(true);
     };
 
@@ -74,7 +72,6 @@ class WebSocketService {
       this.setConnected(false);
       // 4401: token không hợp lệ — không thử lại
       if (event.code === 4401) return;
-      console.log("WebSocket connection closed. Retrying in 5 seconds...");
       this.scheduleReconnect();
     };
 

@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import Sidebar from "./Sidebar";
 import Topbar from "./Topbar";
 import ToastContainer, { showToast } from "./ToastContainer";
@@ -22,39 +22,58 @@ const Layout: React.FC<LayoutProps> = ({
   onSearchSubmit,
 }) => {
   const [collapsed, setCollapsed] = useState(true);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
-  // Lắng nghe các sự kiện WebSocket để hiển thị thông báo popup Toast toàn màn hình
+  useEffect(() => {
+    if (!mobileMenuOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setMobileMenuOpen(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [mobileMenuOpen]);
+
+  // Lắng nghe các sự kiện WebSocket để hiển thị thông báo Toast toàn màn hình
   useWebSocket((event, data) => {
     switch (event) {
       case "tenant.buy-plan":
         showToast(
-          `🛒 Salon "${data.tenantName}" đăng ký mua gói dịch vụ ${data.planName}. Vui lòng kiểm duyệt thanh toán!`,
+          `Salon "${data.tenantName}" đăng ký mua gói dịch vụ ${data.planName}. Vui lòng kiểm duyệt thanh toán.`,
           "info",
         );
         break;
       case "invoice.approved":
         showToast(
-          `✅ Đã duyệt thanh toán thành công hóa đơn ${data.id} cho Salon "${data.salonName}".`,
+          `Đã duyệt thanh toán hóa đơn ${data.id} cho Salon "${data.salonName}".`,
           "success",
+        );
+        break;
+      case "invoice.cancelled":
+        showToast(
+          `Đã từ chối hóa đơn ${data.id} của Salon "${data.salonName}".`,
+          "warning",
         );
         break;
       case "tenant.created":
         showToast(
-          `🏢 Đã khởi tạo mới Salon "${data.name}" (Gói ${data.planCode}).`,
+          `Đã khởi tạo mới Salon "${data.name}" (Gói ${data.planCode}).`,
           "success",
         );
         break;
       case "tenant.status-updated":
         showToast(
-          `ℹ️ Salon "${data.name}" chuyển sang trạng thái: ${data.status === "ACTIVE" ? "Hoạt động" : "Tạm ngưng"}`,
+          `Salon "${data.name}" chuyển sang trạng thái: ${data.status === "ACTIVE" ? "Hoạt động" : "Tạm ngưng"}.`,
           data.status === "ACTIVE" ? "success" : "warning",
         );
         break;
       case "tenant.plan-changed":
         showToast(
-          `⚡ Đã chuyển đổi trực tiếp Salon "${data.name}" sang gói ${data.planCode}.`,
+          `Đã chuyển Salon "${data.name}" sang gói ${data.planCode}.`,
           "success",
         );
+        break;
+      case "tenant.deleted":
+        showToast(`Đã xóa Salon "${data.name}".`, "warning");
         break;
       default:
         break;
@@ -62,52 +81,32 @@ const Layout: React.FC<LayoutProps> = ({
   });
 
   return (
-    <div
-      style={{
-        display: "flex",
-        height: "100vh",
-        width: "100vw",
-        overflow: "hidden",
-        backgroundColor: "var(--bg-app)",
-      }}
-    >
+    <div className="admin-shell">
       <ToastContainer />
-      {/* Sidebar - Collapsible Navigation */}
+
       <Sidebar
         activePage={activePage}
-        setActivePage={setActivePage}
+        setActivePage={(page) => {
+          setActivePage(page);
+          setMobileMenuOpen(false);
+        }}
         collapsed={collapsed}
         setCollapsed={setCollapsed}
+        mobileOpen={mobileMenuOpen}
+        onCloseMobile={() => setMobileMenuOpen(false)}
       />
 
-      {/* Main View Container (Topbar + Content Box) */}
-      <div
-        style={{
-          display: "flex",
-          flexDirection: "column",
-          flexGrow: 1,
-          height: "100%",
-          overflow: "hidden",
-        }}
-      >
-        {/* Topbar Utility Navigation */}
+      <div className="admin-main-col">
         <Topbar
           activePage={activePage}
           searchTerm={searchTerm}
           setSearchTerm={setSearchTerm}
           onSearchSubmit={onSearchSubmit}
+          onOpenMobileMenu={() => setMobileMenuOpen(true)}
         />
 
-        {/* Dynamic Page Content View (Scrollable area) */}
-        <main
-          style={{
-            flexGrow: 1,
-            overflowY: "auto",
-            padding: "24px",
-            position: "relative",
-          }}
-        >
-          {children}
+        <main className="admin-content">
+          <div className="admin-content-inner">{children}</div>
         </main>
       </div>
     </div>

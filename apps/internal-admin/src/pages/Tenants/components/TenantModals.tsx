@@ -1,15 +1,10 @@
 import React from "react";
-import { createPortal } from "react-dom";
-import {
-  UserPlus,
-  X,
-  Edit,
-  Layers,
-  Trash2,
-  CheckCircle,
-  Sparkles,
-} from "lucide-react";
-import { TenantData, PlanData } from "../types";
+import { UserPlus, Edit, Layers, Trash2, AlertTriangle, CheckCircle2 } from "lucide-react";
+import { TenantData, PlanData, CreatedCredentials } from "../types";
+import { Modal } from "../../../components/ui/Modal";
+import { ConfirmDialog } from "../../../components/ui/ConfirmDialog";
+import { PasswordInput } from "../../../components/ui/PasswordInput";
+import { CopyButton } from "../../../components/ui/StateViews";
 
 interface TenantModalsProps {
   showAddModal: boolean;
@@ -37,7 +32,10 @@ interface TenantModalsProps {
     }>
   >;
   plans: PlanData[];
+  addError: string | null;
+  creating: boolean;
   handleCreateSalon: (e: React.FormEvent) => void;
+
   showEditModal: boolean;
   setShowEditModal: (val: boolean) => void;
   editingTenant: TenantData | null;
@@ -57,7 +55,10 @@ interface TenantModalsProps {
       address: string;
     }>
   >;
+  editError: string | null;
+  updating: boolean;
   handleUpdateTenant: (e: React.FormEvent) => void;
+
   showPlanModal: boolean;
   setShowPlanModal: (val: boolean) => void;
   selectedTenant: TenantData | null;
@@ -69,11 +70,17 @@ interface TenantModalsProps {
     color: string;
     price: number;
   };
+  updatingPlan: boolean;
   handleUpdatePlan: () => void;
+
   showDeleteConfirmModal: boolean;
   setShowDeleteConfirmModal: (val: boolean) => void;
   tenantToDelete: TenantData | null;
+  deleting: boolean;
   handleDeleteTenant: () => void;
+
+  createdCredentials: CreatedCredentials | null;
+  onCloseCredentials: () => void;
 }
 
 export const TenantModals: React.FC<TenantModalsProps> = ({
@@ -82,12 +89,16 @@ export const TenantModals: React.FC<TenantModalsProps> = ({
   newSalon,
   setNewSalon,
   plans,
+  addError,
+  creating,
   handleCreateSalon,
   showEditModal,
   setShowEditModal,
   editingTenant,
   editForm,
   setEditForm,
+  editError,
+  updating,
   handleUpdateTenant,
   showPlanModal,
   setShowPlanModal,
@@ -95,722 +106,418 @@ export const TenantModals: React.FC<TenantModalsProps> = ({
   tempPlan,
   setTempPlan,
   getPlanDetails,
+  updatingPlan,
   handleUpdatePlan,
   showDeleteConfirmModal,
   setShowDeleteConfirmModal,
   tenantToDelete,
+  deleting,
   handleDeleteTenant,
+  createdCredentials,
+  onCloseCredentials,
 }) => {
+  const phoneChangedInForm =
+    Boolean(editingTenant) &&
+    editForm.phone.trim() !== "" &&
+    editForm.phone.trim() !== editingTenant?.phone;
+
   return (
     <>
-      {/* Interactive Modal: Add New Salon via React Portal */}
-      {showAddModal &&
-        createPortal(
-          <div
-            style={{
-              position: "fixed",
-              top: 0,
-              left: 0,
-              width: "100vw",
-              height: "100vh",
-              backgroundColor: "rgba(15, 23, 42, 0.4)",
-              backdropFilter: "blur(4px)",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              zIndex: 110,
-            }}
-          >
+      {/* Modal: Add New Salon */}
+      <Modal
+        open={showAddModal}
+        onClose={() => !creating && setShowAddModal(false)}
+        title="Đăng Ký Salon Mới"
+        subtitle="Khởi tạo cửa hàng và tài khoản đăng nhập cho chủ salon"
+        icon={<UserPlus size={18} />}
+        size="md"
+        footer={
+          <>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={() => setShowAddModal(false)}
+              disabled={creating}
+            >
+              Hủy bỏ
+            </button>
+            <button type="submit" form="create-salon-form" className="btn btn-primary" disabled={creating}>
+              {creating ? "Đang tạo..." : "Xác nhận tạo"}
+            </button>
+          </>
+        }
+      >
+        <form
+          id="create-salon-form"
+          onSubmit={handleCreateSalon}
+          style={{ display: "flex", flexDirection: "column", gap: "14px" }}
+        >
+          <div className="form-group" style={{ marginBottom: 0 }}>
+            <label className="form-label">
+              Tên Salon Tóc / Spa <span style={{ color: "var(--color-danger)" }}>*</span>
+            </label>
+            <input
+              type="text"
+              className="form-input"
+              placeholder="Ví dụ: Beauty Star Salon"
+              value={newSalon.name}
+              onChange={(e) => setNewSalon({ ...newSalon, name: e.target.value })}
+              required
+            />
+          </div>
+
+          <div className="admin-form-grid-2">
+            <div className="form-group" style={{ marginBottom: 0 }}>
+              <label className="form-label">
+                Tên chủ sở hữu <span style={{ color: "var(--color-danger)" }}>*</span>
+              </label>
+              <input
+                type="text"
+                className="form-input"
+                placeholder="Ví dụ: Nguyễn Văn A"
+                value={newSalon.owner}
+                onChange={(e) => setNewSalon({ ...newSalon, owner: e.target.value })}
+                required
+              />
+            </div>
+            <div className="form-group" style={{ marginBottom: 0 }}>
+              <label className="form-label">
+                Số điện thoại <span style={{ color: "var(--color-danger)" }}>*</span>
+              </label>
+              <input
+                type="text"
+                className="form-input"
+                placeholder="Ví dụ: 090xxxxxxx"
+                value={newSalon.phone}
+                onChange={(e) => setNewSalon({ ...newSalon, phone: e.target.value })}
+                required
+              />
+            </div>
+          </div>
+
+          <div className="admin-form-grid-2">
+            <div className="form-group" style={{ marginBottom: 0 }}>
+              <label className="form-label">Email</label>
+              <input
+                type="email"
+                className="form-input"
+                placeholder="email@salon.vn"
+                value={newSalon.email}
+                onChange={(e) => setNewSalon({ ...newSalon, email: e.target.value })}
+              />
+            </div>
+            <div className="form-group" style={{ marginBottom: 0 }}>
+              <label className="form-label">Gói cước đăng ký</label>
+              <select
+                className="form-input"
+                value={newSalon.plan}
+                onChange={(e) => setNewSalon({ ...newSalon, plan: e.target.value })}
+              >
+                <option value="FREE">Dùng thử (Free)</option>
+                {plans.map((p) => (
+                  <option key={p.id} value={p.code}>
+                    {p.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div className="form-group" style={{ marginBottom: 0 }}>
+            <label className="form-label">Địa chỉ trụ sở</label>
+            <input
+              type="text"
+              className="form-input"
+              placeholder="Số nhà, tên đường, Phường, Quận, Thành phố"
+              value={newSalon.address}
+              onChange={(e) => setNewSalon({ ...newSalon, address: e.target.value })}
+            />
+          </div>
+
+          <div className="admin-form-grid-2">
+            <div className="form-group" style={{ marginBottom: 0 }}>
+              <label className="form-label">
+                Mật khẩu chủ salon <span style={{ color: "var(--color-danger)" }}>*</span>
+              </label>
+              <PasswordInput
+                placeholder="Tối thiểu 6 ký tự"
+                autoComplete="new-password"
+                minLength={6}
+                value={newSalon.password}
+                onChange={(e) => setNewSalon({ ...newSalon, password: e.target.value })}
+                required
+              />
+            </div>
+            <div className="form-group" style={{ marginBottom: 0 }}>
+              <label className="form-label">
+                Nhập lại mật khẩu <span style={{ color: "var(--color-danger)" }}>*</span>
+              </label>
+              <PasswordInput
+                placeholder="Nhập lại mật khẩu"
+                autoComplete="new-password"
+                value={newSalon.confirmPassword}
+                onChange={(e) => setNewSalon({ ...newSalon, confirmPassword: e.target.value })}
+                required
+              />
+            </div>
+          </div>
+
+          <div className="admin-alert info">
+            <span>
+              Chủ salon đăng nhập bằng <b>số điện thoại</b> ở cả ô "Cửa hàng" và "ID đăng nhập",
+              cùng mật khẩu trên.
+            </span>
+          </div>
+
+          {addError && <div className="admin-alert danger">{addError}</div>}
+        </form>
+      </Modal>
+
+      {/* Modal: Created Salon Credentials */}
+      <Modal
+        open={Boolean(createdCredentials)}
+        onClose={onCloseCredentials}
+        title="Đã khởi tạo Salon thành công"
+        subtitle={createdCredentials?.salonName}
+        icon={<CheckCircle2 size={18} />}
+        size="sm"
+        footer={
+          <button type="button" className="btn btn-primary" onClick={onCloseCredentials}>
+            Đóng
+          </button>
+        }
+      >
+        {createdCredentials && (
+          <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+            <p style={{ margin: 0, fontSize: "13px", color: "var(--text-secondary)" }}>
+              Gửi thông tin bên dưới cho chủ salon để đăng nhập vào Tenant Portal:
+            </p>
             <div
-              className="card animate-fade-in"
               style={{
-                width: "520px",
-                padding: "28px",
-                boxShadow: "var(--shadow-lg)",
+                padding: "14px",
+                borderRadius: "var(--radius-sm)",
+                backgroundColor: "var(--bg-app)",
+                border: "1px solid var(--border-color)",
+                display: "flex",
+                flexDirection: "column",
+                gap: "10px",
+                fontSize: "13px",
               }}
             >
-              <div
-                style={{
-                  display: "flex",
-                  justifyContent: "space-between",
-                  alignItems: "center",
-                  borderBottom: "1px solid var(--border-color)",
-                  paddingBottom: "14px",
-                  marginBottom: "20px",
-                }}
-              >
-                <h3
-                  style={{
-                    margin: 0,
-                    fontSize: "17px",
-                    fontWeight: 700,
-                    display: "flex",
-                    alignItems: "center",
-                    gap: "8px",
-                    color: "var(--text-primary)",
-                  }}
-                >
-                  <UserPlus size={20} color="var(--color-primary)" />
-                  Đăng Ký Salon Mới
-                </h3>
-                <button
-                  onClick={() => setShowAddModal(false)}
-                  style={{
-                    background: "none",
-                    border: "none",
-                    cursor: "pointer",
-                    color: "var(--text-secondary)",
-                    display: "flex",
-                  }}
-                >
-                  <X size={20} />
-                </button>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                <span style={{ color: "var(--text-secondary)" }}>Cửa hàng:</span>
+                <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                  <strong style={{ fontFamily: "monospace" }}>{createdCredentials.phone}</strong>
+                  <CopyButton value={createdCredentials.phone} />
+                </div>
               </div>
-
-              <form
-                onSubmit={handleCreateSalon}
-                style={{
-                  display: "flex",
-                  flexDirection: "column",
-                  gap: "16px",
-                }}
-              >
-                <div className="form-group" style={{ marginBottom: 0 }}>
-                  <label className="form-label">
-                    Tên Salon Tóc / Spa / Thẩm Mỹ Viện{" "}
-                    <span style={{ color: "var(--color-danger)" }}>*</span>
-                  </label>
-                  <input
-                    type="text"
-                    className="form-input"
-                    placeholder="Ví dụ: Beauty Star Salon"
-                    value={newSalon.name}
-                    onChange={(e) =>
-                      setNewSalon({ ...newSalon, name: e.target.value })
-                    }
-                    required
-                  />
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                <span style={{ color: "var(--text-secondary)" }}>ID đăng nhập:</span>
+                <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                  <strong style={{ fontFamily: "monospace" }}>{createdCredentials.ownerLoginId}</strong>
+                  <CopyButton value={createdCredentials.ownerLoginId} />
                 </div>
-
-                <div
-                  style={{
-                    display: "grid",
-                    gridTemplateColumns: "1fr 1fr",
-                    gap: "14px",
-                  }}
-                >
-                  <div className="form-group" style={{ marginBottom: 0 }}>
-                    <label className="form-label">
-                      Tên Chủ Sở Hữu{" "}
-                      <span style={{ color: "var(--color-danger)" }}>*</span>
-                    </label>
-                    <input
-                      type="text"
-                      className="form-input"
-                      placeholder="Ví dụ: Nguyễn Văn A"
-                      value={newSalon.owner}
-                      onChange={(e) =>
-                        setNewSalon({ ...newSalon, owner: e.target.value })
-                      }
-                      required
-                    />
-                  </div>
-                  <div className="form-group" style={{ marginBottom: 0 }}>
-                    <label className="form-label">
-                      Số Điện Thoại Liên Hệ{" "}
-                      <span style={{ color: "var(--color-danger)" }}>*</span>
-                    </label>
-                    <input
-                      type="text"
-                      className="form-input"
-                      placeholder="Ví dụ: 090xxxxxxx"
-                      value={newSalon.phone}
-                      onChange={(e) =>
-                        setNewSalon({ ...newSalon, phone: e.target.value })
-                      }
-                      required
-                    />
-                  </div>
+              </div>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                <span style={{ color: "var(--text-secondary)" }}>Mật khẩu:</span>
+                <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                  <strong style={{ fontFamily: "monospace" }}>{createdCredentials.password}</strong>
+                  <CopyButton value={createdCredentials.password} />
                 </div>
-
-                <div
-                  style={{
-                    display: "grid",
-                    gridTemplateColumns: "1.2fr 0.8fr",
-                    gap: "14px",
-                  }}
-                >
-                  <div className="form-group" style={{ marginBottom: 0 }}>
-                    <label className="form-label">Email</label>
-                    <input
-                      type="email"
-                      className="form-input"
-                      placeholder="email@salon.vn"
-                      value={newSalon.email}
-                      onChange={(e) =>
-                        setNewSalon({ ...newSalon, email: e.target.value })
-                      }
-                    />
-                  </div>
-                  <div className="form-group" style={{ marginBottom: 0 }}>
-                    <label className="form-label">Gói Cước Đăng Ký</label>
-                    <select
-                      className="form-input"
-                      value={newSalon.plan}
-                      onChange={(e) =>
-                        setNewSalon({ ...newSalon, plan: e.target.value })
-                      }
-                      style={{ textTransform: "capitalize" }}
-                    >
-                      <option value="FREE">Dùng thử (Free)</option>
-                      {plans.map((p) => (
-                        <option key={p.id} value={p.code}>
-                          {p.name}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                </div>
-
-                <div className="form-group" style={{ marginBottom: 0 }}>
-                  <label className="form-label">Địa Chỉ Trụ Sở</label>
-                  <input
-                    type="text"
-                    className="form-input"
-                    placeholder="Số nhà, tên đường, Phường, Quận, Thành phố"
-                    value={newSalon.address}
-                    onChange={(e) =>
-                      setNewSalon({ ...newSalon, address: e.target.value })
-                    }
-                  />
-                </div>
-
-                <div
-                  style={{
-                    display: "grid",
-                    gridTemplateColumns: "1fr 1fr",
-                    gap: "14px",
-                  }}
-                >
-                  <div className="form-group" style={{ marginBottom: 0 }}>
-                    <label className="form-label">
-                      Mật Khẩu Chủ Salon{" "}
-                      <span style={{ color: "var(--color-danger)" }}>*</span>
-                    </label>
-                    <input
-                      type="password"
-                      className="form-input"
-                      placeholder="Tối thiểu 6 ký tự"
-                      autoComplete="new-password"
-                      minLength={6}
-                      value={newSalon.password}
-                      onChange={(e) =>
-                        setNewSalon({ ...newSalon, password: e.target.value })
-                      }
-                      required
-                    />
-                  </div>
-                  <div className="form-group" style={{ marginBottom: 0 }}>
-                    <label className="form-label">
-                      Nhập Lại Mật Khẩu{" "}
-                      <span style={{ color: "var(--color-danger)" }}>*</span>
-                    </label>
-                    <input
-                      type="password"
-                      className="form-input"
-                      placeholder="Nhập lại mật khẩu"
-                      autoComplete="new-password"
-                      value={newSalon.confirmPassword}
-                      onChange={(e) =>
-                        setNewSalon({
-                          ...newSalon,
-                          confirmPassword: e.target.value,
-                        })
-                      }
-                      required
-                    />
-                  </div>
-                </div>
-                <p
-                  style={{
-                    margin: "-6px 0 0",
-                    fontSize: "12.5px",
-                    color: "var(--text-secondary)",
-                    lineHeight: 1.5,
-                  }}
-                >
-                  Chủ salon đăng nhập bằng <b>số điện thoại</b> ở cả ô "Cửa
-                  hàng" và "ID đăng nhập", cùng mật khẩu trên.
-                </p>
-
-                <div
-                  style={{
-                    display: "flex",
-                    justifyContent: "flex-end",
-                    gap: "10px",
-                    borderTop: "1px solid var(--border-color)",
-                    paddingTop: "18px",
-                    marginTop: "8px",
-                  }}
-                >
-                  <button
-                    type="button"
-                    className="btn btn-secondary"
-                    onClick={() => setShowAddModal(false)}
-                  >
-                    Hủy Bỏ
-                  </button>
-                  <button
-                    type="submit"
-                    className="btn btn-primary"
-                    style={{ fontWeight: 600 }}
-                  >
-                    Xác Nhận Tạo
-                  </button>
-                </div>
-              </form>
+              </div>
             </div>
-          </div>,
-          document.body,
+          </div>
         )}
+      </Modal>
 
-      {/* Interactive Modal: Edit Salon Details via React Portal */}
-      {showEditModal &&
-        editingTenant &&
-        createPortal(
-          <div
-            style={{
-              position: "fixed",
-              top: 0,
-              left: 0,
-              width: "100vw",
-              height: "100vh",
-              backgroundColor: "rgba(15, 23, 42, 0.4)",
-              backdropFilter: "blur(4px)",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              zIndex: 110,
-            }}
-          >
+      {/* Modal: Edit Salon Details */}
+      <Modal
+        open={showEditModal && Boolean(editingTenant)}
+        onClose={() => !updating && setShowEditModal(false)}
+        title="Chỉnh Sửa Thông Tin Salon"
+        subtitle={editingTenant?.name}
+        icon={<Edit size={18} />}
+        size="md"
+        footer={
+          <>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={() => setShowEditModal(false)}
+              disabled={updating}
+            >
+              Hủy bỏ
+            </button>
+            <button type="submit" form="edit-salon-form" className="btn btn-primary" disabled={updating}>
+              {updating ? "Đang cập nhật..." : "Cập nhật"}
+            </button>
+          </>
+        }
+      >
+        <form
+          id="edit-salon-form"
+          onSubmit={handleUpdateTenant}
+          style={{ display: "flex", flexDirection: "column", gap: "14px" }}
+        >
+          <div className="form-group" style={{ marginBottom: 0 }}>
+            <label className="form-label">
+              Tên Salon Tóc / Spa <span style={{ color: "var(--color-danger)" }}>*</span>
+            </label>
+            <input
+              type="text"
+              className="form-input"
+              value={editForm.name}
+              onChange={(e) => setEditForm({ ...editForm, name: e.target.value })}
+              required
+            />
+          </div>
+
+          <div className="admin-form-grid-2">
+            <div className="form-group" style={{ marginBottom: 0 }}>
+              <label className="form-label">
+                Tên chủ sở hữu <span style={{ color: "var(--color-danger)" }}>*</span>
+              </label>
+              <input
+                type="text"
+                className="form-input"
+                value={editForm.owner}
+                onChange={(e) => setEditForm({ ...editForm, owner: e.target.value })}
+                required
+              />
+            </div>
+            <div className="form-group" style={{ marginBottom: 0 }}>
+              <label className="form-label">
+                Số điện thoại <span style={{ color: "var(--color-danger)" }}>*</span>
+              </label>
+              <input
+                type="text"
+                className="form-input"
+                value={editForm.phone}
+                onChange={(e) => setEditForm({ ...editForm, phone: e.target.value })}
+                required
+              />
+            </div>
+          </div>
+
+          {phoneChangedInForm && (
+            <div className="admin-alert warning">
+              <AlertTriangle size={16} style={{ flexShrink: 0, marginTop: "2px" }} />
+              <span>
+                Lưu ý: SĐT mới sẽ thay thế mã đăng nhập ở ô <b>"Cửa hàng"</b> của chủ salon và nhân
+                viên. ID đăng nhập cá nhân giữ nguyên.
+              </span>
+            </div>
+          )}
+
+          <div className="form-group" style={{ marginBottom: 0 }}>
+            <label className="form-label">Email liên hệ</label>
+            <input
+              type="email"
+              className="form-input"
+              value={editForm.email}
+              onChange={(e) => setEditForm({ ...editForm, email: e.target.value })}
+            />
+          </div>
+
+          <div className="form-group" style={{ marginBottom: 0 }}>
+            <label className="form-label">Địa chỉ trụ sở</label>
+            <input
+              type="text"
+              className="form-input"
+              value={editForm.address}
+              onChange={(e) => setEditForm({ ...editForm, address: e.target.value })}
+            />
+          </div>
+
+          {editError && <div className="admin-alert danger">{editError}</div>}
+        </form>
+      </Modal>
+
+      {/* Modal: Change Plan */}
+      <Modal
+        open={showPlanModal && Boolean(selectedTenant)}
+        onClose={() => !updatingPlan && setShowPlanModal(false)}
+        title="Thay Đổi Gói Cước SaaS"
+        subtitle={selectedTenant?.name}
+        icon={<Layers size={18} />}
+        size="sm"
+        zIndex={120}
+        footer={
+          <>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={() => setShowPlanModal(false)}
+              disabled={updatingPlan}
+            >
+              Hủy bỏ
+            </button>
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={handleUpdatePlan}
+              disabled={updatingPlan}
+            >
+              {updatingPlan ? "Đang cập nhật..." : "Cập nhật gói"}
+            </button>
+          </>
+        }
+      >
+        {selectedTenant && (
+          <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
             <div
-              className="card animate-fade-in"
               style={{
-                width: "520px",
-                padding: "28px",
-                boxShadow: "var(--shadow-lg)",
+                padding: "12px 14px",
+                borderRadius: "var(--radius-sm)",
+                backgroundColor: "var(--bg-app)",
+                border: "1px solid var(--border-color)",
+                fontSize: "13px",
+                color: "var(--text-secondary)",
               }}
             >
-              <div
-                style={{
-                  display: "flex",
-                  justifyContent: "space-between",
-                  alignItems: "center",
-                  borderBottom: "1px solid var(--border-color)",
-                  paddingBottom: "14px",
-                  marginBottom: "20px",
-                }}
-              >
-                <h3
-                  style={{
-                    margin: 0,
-                    fontSize: "17px",
-                    fontWeight: 700,
-                    display: "flex",
-                    alignItems: "center",
-                    gap: "8px",
-                    color: "var(--text-primary)",
-                  }}
-                >
-                  <Edit size={20} color="var(--color-primary)" />
-                  Chỉnh Sửa Thông Tin Salon
-                </h3>
-                <button
-                  onClick={() => setShowEditModal(false)}
-                  style={{
-                    background: "none",
-                    border: "none",
-                    cursor: "pointer",
-                    color: "var(--text-secondary)",
-                    display: "flex",
-                  }}
-                >
-                  <X size={20} />
-                </button>
-              </div>
-
-              <form
-                onSubmit={handleUpdateTenant}
-                style={{
-                  display: "flex",
-                  flexDirection: "column",
-                  gap: "16px",
-                }}
-              >
-                <div className="form-group" style={{ marginBottom: 0 }}>
-                  <label className="form-label">
-                    Tên Salon Tóc / Spa / Thẩm Mỹ Viện{" "}
-                    <span style={{ color: "var(--color-danger)" }}>*</span>
-                  </label>
-                  <input
-                    type="text"
-                    className="form-input"
-                    value={editForm.name}
-                    onChange={(e) =>
-                      setEditForm({ ...editForm, name: e.target.value })
-                    }
-                    required
-                  />
-                </div>
-
-                <div
-                  style={{
-                    display: "grid",
-                    gridTemplateColumns: "1fr 1fr",
-                    gap: "14px",
-                  }}
-                >
-                  <div className="form-group" style={{ marginBottom: 0 }}>
-                    <label className="form-label">
-                      Tên Chủ Sở Hữu{" "}
-                      <span style={{ color: "var(--color-danger)" }}>*</span>
-                    </label>
-                    <input
-                      type="text"
-                      className="form-input"
-                      value={editForm.owner}
-                      onChange={(e) =>
-                        setEditForm({ ...editForm, owner: e.target.value })
-                      }
-                      required
-                    />
-                  </div>
-                  <div className="form-group" style={{ marginBottom: 0 }}>
-                    <label className="form-label">
-                      Số Điện Thoại Liên Hệ{" "}
-                      <span style={{ color: "var(--color-danger)" }}>*</span>
-                    </label>
-                    <input
-                      type="text"
-                      className="form-input"
-                      value={editForm.phone}
-                      onChange={(e) =>
-                        setEditForm({ ...editForm, phone: e.target.value })
-                      }
-                      required
-                    />
-                  </div>
-                </div>
-
-                <div className="form-group" style={{ marginBottom: 0 }}>
-                  <label className="form-label">Email Liên Hệ</label>
-                  <input
-                    type="email"
-                    className="form-input"
-                    value={editForm.email}
-                    onChange={(e) =>
-                      setEditForm({ ...editForm, email: e.target.value })
-                    }
-                  />
-                </div>
-
-                <div className="form-group" style={{ marginBottom: 0 }}>
-                  <label className="form-label">Địa Chỉ Trụ Sở</label>
-                  <input
-                    type="text"
-                    className="form-input"
-                    value={editForm.address}
-                    onChange={(e) =>
-                      setEditForm({ ...editForm, address: e.target.value })
-                    }
-                  />
-                </div>
-
-                <div
-                  style={{
-                    display: "flex",
-                    justifyContent: "flex-end",
-                    gap: "10px",
-                    borderTop: "1px solid var(--border-color)",
-                    paddingTop: "18px",
-                    marginTop: "8px",
-                  }}
-                >
-                  <button
-                    type="button"
-                    className="btn btn-secondary"
-                    onClick={() => setShowEditModal(false)}
-                  >
-                    Hủy Bỏ
-                  </button>
-                  <button
-                    type="submit"
-                    className="btn btn-primary"
-                    style={{ fontWeight: 600 }}
-                  >
-                    Cập Nhật
-                  </button>
-                </div>
-              </form>
+              Gói hiện tại:{" "}
+              <strong style={{ color: "var(--color-primary)" }}>
+                {getPlanDetails(selectedTenant.plan).name}
+              </strong>
             </div>
-          </div>,
-          document.body,
-        )}
 
-      {/* Interactive Modal: Change Plan via React Portal */}
-      {showPlanModal &&
-        selectedTenant &&
-        createPortal(
-          <div
-            style={{
-              position: "fixed",
-              top: 0,
-              left: 0,
-              width: "100vw",
-              height: "100vh",
-              backgroundColor: "rgba(15, 23, 42, 0.4)",
-              backdropFilter: "blur(4px)",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              zIndex: 120,
-            }}
-          >
-            <div
-              className="card animate-fade-in"
-              style={{
-                width: "420px",
-                padding: "26px",
-                boxShadow: "var(--shadow-lg)",
-              }}
-            >
-              <div
-                style={{
-                  display: "flex",
-                  justifyContent: "space-between",
-                  alignItems: "center",
-                  borderBottom: "1px solid var(--border-color)",
-                  paddingBottom: "12px",
-                  marginBottom: "16px",
-                }}
+            <div className="form-group" style={{ marginBottom: 0 }}>
+              <label className="form-label">Chọn gói cước mới</label>
+              <select
+                className="form-input"
+                value={tempPlan}
+                onChange={(e) => setTempPlan(e.target.value)}
               >
-                <h3
-                  style={{
-                    margin: 0,
-                    fontSize: "16px",
-                    fontWeight: 700,
-                    display: "flex",
-                    alignItems: "center",
-                    gap: "8px",
-                    color: "var(--text-primary)",
-                  }}
-                >
-                  <Layers size={18} color="var(--color-primary)" />
-                  Thay Đổi Gói Cước SaaS
-                </h3>
-                <button
-                  onClick={() => setShowPlanModal(false)}
-                  style={{
-                    background: "none",
-                    border: "none",
-                    cursor: "pointer",
-                    color: "var(--text-secondary)",
-                    display: "flex",
-                  }}
-                >
-                  <X size={20} />
-                </button>
-              </div>
-
-              <div
-                style={{
-                  marginBottom: "20px",
-                  fontSize: "13px",
-                  color: "var(--text-secondary)",
-                  lineHeight: "1.5",
-                }}
-              >
-                Đang thay đổi gói dịch vụ cho Salon:{" "}
-                <strong style={{ color: "var(--text-primary)" }}>
-                  {selectedTenant.name}
-                </strong>
-                .
-                <div style={{ marginTop: "6px" }}>
-                  Gói hiện tại:{" "}
-                  <span
-                    style={{ fontWeight: 700, color: "var(--color-primary)" }}
-                  >
-                    {getPlanDetails(selectedTenant.plan).name}
-                  </span>
-                </div>
-              </div>
-
-              <div className="form-group" style={{ marginBottom: "24px" }}>
-                <label className="form-label">Chọn Gói Cước Mới</label>
-                <select
-                  className="form-input"
-                  value={tempPlan}
-                  onChange={(e) => setTempPlan(e.target.value)}
-                >
-                  <option value="FREE">Dùng thử (Free Trial)</option>
-                  {plans.map((p) => (
-                    <option key={p.id} value={p.code}>
-                      {p.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div
-                style={{
-                  display: "flex",
-                  justifyContent: "flex-end",
-                  gap: "10px",
-                  borderTop: "1px solid var(--border-color)",
-                  paddingTop: "16px",
-                }}
-              >
-                <button
-                  className="btn btn-secondary"
-                  onClick={() => setShowPlanModal(false)}
-                >
-                  Hủy Bỏ
-                </button>
-                <button
-                  className="btn btn-primary"
-                  onClick={handleUpdatePlan}
-                  style={{ fontWeight: 600 }}
-                >
-                  Cập Nhật Gói
-                </button>
-              </div>
+                <option value="FREE">Dùng thử (Free Trial)</option>
+                {plans.map((p) => (
+                  <option key={p.id} value={p.code}>
+                    {p.name}
+                  </option>
+                ))}
+              </select>
             </div>
-          </div>,
-          document.body,
+          </div>
         )}
+      </Modal>
 
-      {/* Interactive Modal: Delete Tenant Confirmation via React Portal */}
-      {showDeleteConfirmModal &&
-        tenantToDelete &&
-        createPortal(
-          <div
-            style={{
-              position: "fixed",
-              top: 0,
-              left: 0,
-              width: "100vw",
-              height: "100vh",
-              backgroundColor: "rgba(15, 23, 42, 0.4)",
-              backdropFilter: "blur(4px)",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              zIndex: 130,
-            }}
-          >
-            <div
-              className="card animate-fade-in"
-              style={{
-                width: "420px",
-                padding: "26px",
-                border: "1px solid var(--color-danger-light)",
-                boxShadow: "var(--shadow-lg)",
-              }}
-            >
-              <div
-                style={{
-                  display: "flex",
-                  justifyContent: "space-between",
-                  alignItems: "center",
-                  borderBottom: "1px solid var(--border-color)",
-                  paddingBottom: "12px",
-                  marginBottom: "16px",
-                }}
-              >
-                <h3
-                  style={{
-                    margin: 0,
-                    fontSize: "16px",
-                    fontWeight: 700,
-                    color: "var(--color-danger)",
-                    display: "flex",
-                    alignItems: "center",
-                    gap: "8px",
-                  }}
-                >
-                  <Trash2 size={18} />
-                  Xác Nhận Xóa Salon
-                </h3>
-                <button
-                  onClick={() => setShowDeleteConfirmModal(false)}
-                  style={{
-                    background: "none",
-                    border: "none",
-                    cursor: "pointer",
-                    color: "var(--text-secondary)",
-                    display: "flex",
-                  }}
-                >
-                  <X size={20} />
-                </button>
-              </div>
-
-              <div
-                style={{
-                  fontSize: "13px",
-                  color: "var(--text-secondary)",
-                  lineHeight: "1.5",
-                  marginBottom: "20px",
-                }}
-              >
-                Hành động này sẽ xóa Salon{" "}
-                <strong style={{ color: "var(--text-primary)" }}>
-                  "{tenantToDelete.name}"
-                </strong>{" "}
-                khỏi trang quản trị. Dữ liệu của Salon sẽ được lưu trữ dưới dạng
-                soft-delete trong cơ sở dữ liệu và có thể khôi phục lại khi cần.
-                <div
-                  style={{
-                    marginTop: "10px",
-                    color: "var(--color-danger)",
-                    fontWeight: 500,
-                    display: "flex",
-                    alignItems: "center",
-                    gap: "6px",
-                  }}
-                >
-                  ⚠️ Bạn có chắc chắn muốn tiếp tục hành động xóa này?
-                </div>
-              </div>
-
-              <div
-                style={{
-                  display: "flex",
-                  justifyContent: "flex-end",
-                  gap: "10px",
-                  borderTop: "1px solid var(--border-color)",
-                  paddingTop: "16px",
-                }}
-              >
-                <button
-                  className="btn btn-secondary"
-                  onClick={() => setShowDeleteConfirmModal(false)}
-                >
-                  Hủy Bỏ
-                </button>
-                <button
-                  className="btn btn-danger"
-                  onClick={handleDeleteTenant}
-                  style={{ fontWeight: 600 }}
-                >
-                  Xác Nhận Xóa
-                </button>
-              </div>
-            </div>
-          </div>,
-          document.body,
-        )}
-
+      {/* Confirm Delete Tenant */}
+      <ConfirmDialog
+        open={showDeleteConfirmModal && Boolean(tenantToDelete)}
+        onClose={() => setShowDeleteConfirmModal(false)}
+        onConfirm={handleDeleteTenant}
+        title="Xác Nhận Xóa Salon"
+        variant="danger"
+        confirmLabel="Xác nhận xóa"
+        loading={deleting}
+        description={
+          tenantToDelete && (
+            <>
+              Hành động này sẽ xóa Salon <strong>"{tenantToDelete.name}"</strong> khỏi danh sách
+              quản trị. Dữ liệu được lưu dạng soft-delete trong cơ sở dữ liệu.
+            </>
+          )
+        }
+      />
     </>
   );
 };
