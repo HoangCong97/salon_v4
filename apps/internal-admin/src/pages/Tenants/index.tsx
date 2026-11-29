@@ -10,7 +10,9 @@ import { TenantModals } from "./components/TenantModals";
 import { API_BASE, adminFetch } from "../../utils/adminAuth";
 import { useWebSocket } from "../../hooks/useWebSocket";
 
-const Tenants: React.FC = () => {
+const Tenants: React.FC<{ externalSearch?: { term: string; at: number } | null }> = ({
+  externalSearch,
+}) => {
   // Database States
   const [tenants, setTenants] = useState<TenantData[]>([]);
   const [plans, setPlans] = useState<PlanData[]>([]);
@@ -26,7 +28,12 @@ const Tenants: React.FC = () => {
   const [filterPlan, setFilterPlan] = useState<string>("ALL");
   const [filterStatus, setFilterStatus] = useState<string>("ALL");
   const [filterExpiry, setFilterExpiry] = useState<string>("ALL");
-  const [searchQuery, setSearchQuery] = useState<string>("");
+  const [searchQuery, setSearchQuery] = useState<string>(externalSearch?.term ?? "");
+
+  // Tìm từ ô "Tìm nhanh" trên Topbar
+  useEffect(() => {
+    if (externalSearch) setSearchQuery(externalSearch.term);
+  }, [externalSearch?.at]);
 
   // Pagination State
   const [currentPage, setCurrentPage] = useState<number>(1);
@@ -37,11 +44,7 @@ const Tenants: React.FC = () => {
   const [showEditModal, setShowEditModal] = useState(false);
   const [showPlanModal, setShowPlanModal] = useState(false);
   const [showDeleteConfirmModal, setShowDeleteConfirmModal] = useState(false);
-  const [showImpersonateModal, setShowImpersonateModal] = useState(false);
 
-  // Impersonate transition steps
-  const [impersonateStep, setImpersonateStep] = useState(0);
-  const [targetImpersonateName, setTargetImpersonateName] = useState("");
 
   // Form State for creating a new Salon
   const [newSalon, setNewSalon] = useState({
@@ -385,25 +388,41 @@ const Tenants: React.FC = () => {
     }
   };
 
-  const triggerImpersonate = (name: string) => {
-    setTargetImpersonateName(name);
-    setImpersonateStep(0);
-    setShowImpersonateModal(true);
+  // Đăng nhập thay chủ salon: xin mã dùng một lần (60 giây) rồi mở tenant-portal với mã đó
+  const triggerImpersonate = async (tenant: TenantData) => {
+    if (
+      !window.confirm(
+        `Đăng nhập thay chủ salon "${tenant.name}"?
 
-    // Multistep premium transition loader simulation
-    setTimeout(() => setImpersonateStep(1), 700);
-    setTimeout(() => setImpersonateStep(2), 1400);
-    setTimeout(() => {
-      setImpersonateStep(3);
-      setTimeout(() => {
-        setShowImpersonateModal(false);
-        // Automatically redirects to local portal in a new tab
-        window.open(
-          import.meta.env.VITE_TENANT_PORTAL_URL || "http://localhost:3002",
-          "_blank",
-        );
-      }, 1000);
-    }, 2100);
+Phiên kéo dài 30 phút với đầy đủ quyền của chủ salon và được ghi vào Nhật ký hệ thống.`,
+      )
+    ) {
+      return;
+    }
+    // Mở tab ngay trong sự kiện click để không bị trình duyệt chặn popup
+    const win = window.open("about:blank", "_blank");
+    try {
+      const res = await adminFetch(`${API_BASE}/super-admin/tenants/${tenant.id}/impersonate`, {
+        method: "POST",
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok) {
+        win?.close();
+        alert(data?.message || "Không đăng nhập thay được");
+        return;
+      }
+      const url = new URL(import.meta.env.VITE_TENANT_PORTAL_URL || "http://localhost:3002");
+      url.searchParams.set("impersonate", data.code);
+      if (win) {
+        win.opener = null;
+        win.location.href = url.toString();
+      } else {
+        window.location.assign(url.toString());
+      }
+    } catch (error) {
+      win?.close();
+      alert("Không kết nối được máy chủ");
+    }
   };
 
   // Filter salons logic
@@ -547,9 +566,6 @@ const Tenants: React.FC = () => {
         setShowDeleteConfirmModal={setShowDeleteConfirmModal}
         tenantToDelete={tenantToDelete}
         handleDeleteTenant={handleDeleteTenant}
-        showImpersonateModal={showImpersonateModal}
-        impersonateStep={impersonateStep}
-        targetImpersonateName={targetImpersonateName}
       />
 
       {/* Embedded Animations Styles */}

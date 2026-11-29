@@ -29,7 +29,7 @@ interface TenantTableProps {
   };
   onSelectTenant: (tenant: TenantData) => void;
   onOpenEditModal: (tenant: TenantData) => void;
-  onTriggerImpersonate: (name: string) => void;
+  onTriggerImpersonate: (tenant: TenantData) => void;
   onToggleStatus: (id: string) => void;
   onConfirmDelete: (tenant: TenantData) => void;
 }
@@ -273,7 +273,7 @@ export const TenantTable: React.FC<TenantTableProps> = ({
                               borderRadius: "var(--radius-sm)",
                             }}
                             title="Giả Lập Quyền Admin"
-                            onClick={() => onTriggerImpersonate(tenant.name)}
+                            onClick={() => onTriggerImpersonate(tenant)}
                           >
                             <Sparkles size={14} color="var(--color-primary)" />
                           </button>

@@ -35,7 +35,7 @@ interface TenantDrawerProps {
     color: string;
     price: number;
   };
-  onTriggerImpersonate: (name: string) => void;
+  onTriggerImpersonate: (tenant: TenantData) => void;
   onOpenEditModal: (tenant: TenantData) => void;
   onOpenPlanModal: (tenant: TenantData) => void;
   onToggleStatus: (id: string) => void;
@@ -688,7 +688,7 @@ export const TenantDrawer: React.FC<TenantDrawerProps> = ({
         >
           <button
             className="btn btn-primary"
-            onClick={() => onTriggerImpersonate(selectedTenant.name)}
+            onClick={() => onTriggerImpersonate(selectedTenant)}
             style={{
               width: "100%",
               padding: "10px",

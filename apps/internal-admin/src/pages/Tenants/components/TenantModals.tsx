@@ -74,9 +74,6 @@ interface TenantModalsProps {
   setShowDeleteConfirmModal: (val: boolean) => void;
   tenantToDelete: TenantData | null;
   handleDeleteTenant: () => void;
-  showImpersonateModal: boolean;
-  impersonateStep: number;
-  targetImpersonateName: string;
 }
 
 export const TenantModals: React.FC<TenantModalsProps> = ({
@@ -103,9 +100,6 @@ export const TenantModals: React.FC<TenantModalsProps> = ({
   setShowDeleteConfirmModal,
   tenantToDelete,
   handleDeleteTenant,
-  showImpersonateModal,
-  impersonateStep,
-  targetImpersonateName,
 }) => {
   return (
     <>
@@ -817,125 +811,6 @@ export const TenantModals: React.FC<TenantModalsProps> = ({
           document.body,
         )}
 
-      {/* Simulated Premium Impersonate Backdrop Overlay via React Portal */}
-      {showImpersonateModal &&
-        createPortal(
-          <div
-            style={{
-              position: "fixed",
-              top: 0,
-              left: 0,
-              width: "100vw",
-              height: "100vh",
-              backgroundColor: "rgba(15, 23, 42, 0.9)",
-              backdropFilter: "blur(8px)",
-              display: "flex",
-              flexDirection: "column",
-              alignItems: "center",
-              justifyContent: "center",
-              zIndex: 200,
-              color: "white",
-            }}
-          >
-            <div
-              style={{
-                display: "flex",
-                flexDirection: "column",
-                alignItems: "center",
-                maxWidth: "400px",
-                textAlign: "center",
-                gap: "20px",
-              }}
-            >
-              {/* Pulsing secure icon wrapper */}
-              <div
-                style={{
-                  position: "relative",
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  width: "80px",
-                  height: "80px",
-                  borderRadius: "50%",
-                  backgroundColor: "rgba(59, 130, 246, 0.1)",
-                  border: "2px solid var(--color-primary)",
-                  boxShadow: "0 0 20px rgba(59, 130, 246, 0.3)",
-                  animation: "pulse 1.5s infinite",
-                }}
-              >
-                {impersonateStep === 3 ? (
-                  <CheckCircle
-                    size={36}
-                    color="var(--color-success)"
-                    style={{ animation: "secureScale 0.3s ease forwards" }}
-                  />
-                ) : (
-                  <Sparkles
-                    size={36}
-                    color="var(--color-primary)"
-                    style={{ animation: "secureSpin 2.5s linear infinite" }}
-                  />
-                )}
-              </div>
-
-              <div>
-                <h3
-                  style={{
-                    fontSize: "20px",
-                    fontWeight: 700,
-                    marginBottom: "8px",
-                    letterSpacing: "0.5px",
-                  }}
-                >
-                  {impersonateStep === 0 && "Xác thực tài khoản..."}
-                  {impersonateStep === 1 && "Khởi tạo mã bảo mật..."}
-                  {impersonateStep === 2 && "Đang kết nối tới cổng quản trị..."}
-                  {impersonateStep === 3 && "Kết nối thành công!"}
-                </h3>
-                <p
-                  style={{
-                    fontSize: "13px",
-                    color: "rgba(255, 255, 255, 0.6)",
-                    lineHeight: "1.4",
-                  }}
-                >
-                  Thiết lập quyền truy cập Super Admin cho Salon:{" "}
-                  <strong style={{ color: "white" }}>
-                    "{targetImpersonateName}"
-                  </strong>
-                </p>
-              </div>
-
-              {/* Stepper visualization */}
-              <div
-                style={{
-                  display: "flex",
-                  gap: "10px",
-                  width: "100%",
-                  justifyContent: "center",
-                  marginTop: "10px",
-                }}
-              >
-                {[0, 1, 2].map((stepIndex) => (
-                  <div
-                    key={stepIndex}
-                    style={{
-                      height: "4px",
-                      width: "40px",
-                      borderRadius: "2px",
-                      backgroundColor:
-                        impersonateStep >= stepIndex
-                          ? "var(--color-primary)"
-                          : "rgba(255, 255, 255, 0.2)",
-                      transition: "all 0.3s ease",
-                    }}
-                  />
-                ))}
-              </div>
-            </div>
-          </div>,
-          document.body,
-        )}
     </>
   );
 };

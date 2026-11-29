@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { WS_BASE, getAdminToken } from "../utils/adminAuth";
 
 type MessageCallback = (event: string, data: any) => void;
@@ -8,6 +8,21 @@ class WebSocketService {
   private ws: WebSocket | null = null;
   private listeners: Set<MessageCallback> = new Set();
   private reconnectTimeout: any = null;
+  private statusListeners: Set<(connected: boolean) => void> = new Set();
+  public connected = false;
+
+  private setConnected(value: boolean) {
+    if (this.connected === value) return;
+    this.connected = value;
+    this.statusListeners.forEach((cb) => cb(value));
+  }
+
+  public subscribeStatus(callback: (connected: boolean) => void): () => void {
+    this.statusListeners.add(callback);
+    return () => {
+      this.statusListeners.delete(callback);
+    };
+  }
   private get url() {
     return `${WS_BASE}?token=${encodeURIComponent(getAdminToken() || "")}`;
   }
@@ -35,6 +50,7 @@ class WebSocketService {
 
     this.ws.onopen = () => {
       console.log("✅ WebSocket connection established successfully.");
+      this.setConnected(true);
     };
 
     this.ws.onmessage = (event) => {
@@ -55,6 +71,7 @@ class WebSocketService {
     };
 
     this.ws.onclose = (event) => {
+      this.setConnected(false);
       // 4401: token không hợp lệ — không thử lại
       if (event.code === 4401) return;
       console.log("WebSocket connection closed. Retrying in 5 seconds...");
@@ -106,4 +123,17 @@ export const useWebSocket = (onMessage?: MessageCallback) => {
 
     return unsubscribe;
   }, []);
+};
+
+/** Trạng thái kết nối realtime thật (dùng cho chỉ báo "Live" trên Topbar) */
+export const useWebSocketStatus = () => {
+  const [connected, setConnected] = useState(
+    () => WebSocketService.getInstance().connected,
+  );
+  useEffect(() => {
+    const service = WebSocketService.getInstance();
+    setConnected(service.connected);
+    return service.subscribeStatus(setConnected);
+  }, []);
+  return connected;
 };

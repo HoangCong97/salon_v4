@@ -16,6 +16,8 @@ import Logs from "./pages/Logs";
 const App: React.FC = () => {
   const [activePage, setActivePage] = useState<string>("dashboard");
   const [searchTerm, setSearchTerm] = useState<string>("");
+  // Lần tìm từ Topbar (at để tìm lại cùng từ khóa vẫn áp dụng)
+  const [tenantSearch, setTenantSearch] = useState<{ term: string; at: number } | null>(null);
   const [admin, setAdmin] = useState<AdminProfile | null>(() =>
     getAdminToken() ? getAdminProfile() : null,
   );
@@ -33,7 +35,7 @@ const App: React.FC = () => {
       case "dashboard":
         return <Dashboard />;
       case "tenants":
-        return <Tenants />;
+        return <Tenants externalSearch={tenantSearch} />;
       case "subscriptions":
         return <Subscriptions />;
       case "settings":
@@ -55,6 +57,10 @@ const App: React.FC = () => {
       setActivePage={setActivePage}
       searchTerm={searchTerm}
       setSearchTerm={setSearchTerm}
+      onSearchSubmit={(term) => {
+        setTenantSearch({ term, at: Date.now() });
+        setActivePage("tenants");
+      }}
     >
       {renderPage()}
     </Layout>

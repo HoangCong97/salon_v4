@@ -100,7 +100,7 @@ const Dashboard: React.FC = () => {
         `${API_BASE}/super-admin/audit-logs?limit=8`,
       );
       if (!res.ok) return;
-      const logs = await res.json();
+      const { items: logs } = await res.json();
       setActions(
         logs.map((log: any) => ({
           id: log.id,

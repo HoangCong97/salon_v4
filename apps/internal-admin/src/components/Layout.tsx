@@ -10,6 +10,7 @@ interface LayoutProps {
   setActivePage: (page: string) => void;
   searchTerm: string;
   setSearchTerm: (term: string) => void;
+  onSearchSubmit: (term: string) => void;
 }
 
 const Layout: React.FC<LayoutProps> = ({
@@ -18,6 +19,7 @@ const Layout: React.FC<LayoutProps> = ({
   setActivePage,
   searchTerm,
   setSearchTerm,
+  onSearchSubmit,
 }) => {
   const [collapsed, setCollapsed] = useState(true);
 
@@ -93,6 +95,7 @@ const Layout: React.FC<LayoutProps> = ({
           activePage={activePage}
           searchTerm={searchTerm}
           setSearchTerm={setSearchTerm}
+          onSearchSubmit={onSearchSubmit}
         />
 
         {/* Dynamic Page Content View (Scrollable area) */}

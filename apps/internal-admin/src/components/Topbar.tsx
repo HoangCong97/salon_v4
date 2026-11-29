@@ -3,30 +3,36 @@ import {
   Bell,
   Search,
   LogOut,
-  ShieldCheck,
   User,
   Settings,
   Database,
 } from "lucide-react";
 import { formatTimeAgo } from "@salon/shared-utils";
 import { useAdminNotifications } from "../hooks/useAdminNotifications";
+import { useWebSocketStatus } from "../hooks/useWebSocket";
 import { clearAdminSession, getAdminProfile } from "../utils/adminAuth";
+import AdminProfileModal from "./AdminProfileModal";
 
 interface TopbarProps {
   activePage: string;
   searchTerm: string;
   setSearchTerm: (term: string) => void;
+  /** Enter ở ô tìm nhanh: mở trang Tenant và lọc theo từ khóa */
+  onSearchSubmit: (term: string) => void;
 }
 
 const Topbar: React.FC<TopbarProps> = ({
   activePage,
   searchTerm,
   setSearchTerm,
+  onSearchSubmit,
 }) => {
   const [showNotifications, setShowNotifications] = useState(false);
   const [showProfileMenu, setShowProfileMenu] = useState(false);
+  const [showProfileModal, setShowProfileModal] = useState(false);
   const notifications = useAdminNotifications();
-  const adminProfile = getAdminProfile();
+  const liveConnected = useWebSocketStatus();
+  const [adminProfile, setAdminProfile] = useState(getAdminProfile);
 
   // Determine page title and breadcrumbs
   const getPageTitleInfo = () => {
@@ -121,9 +127,13 @@ const Topbar: React.FC<TopbarProps> = ({
           />
           <input
             type="text"
-            placeholder="Tìm nhanh..."
+            placeholder="Tìm salon (tên, SĐT, chủ)… Enter"
+            title="Nhập tên salon, số điện thoại hoặc tên chủ rồi nhấn Enter"
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") onSearchSubmit(searchTerm.trim());
+            }}
             style={{
               padding: "8px 12px 8px 32px",
               fontSize: "13px",
@@ -153,10 +163,14 @@ const Topbar: React.FC<TopbarProps> = ({
             alignItems: "center",
             gap: "6px",
             fontSize: "12px",
-            color: "var(--color-success)",
+            color: liveConnected ? "var(--color-success)" : "var(--text-muted)",
             fontWeight: 500,
           }}
-          title="Database Connection Active"
+          title={
+            liveConnected
+              ? "Đang nhận cập nhật realtime từ máy chủ"
+              : "Mất kết nối realtime, đang thử kết nối lại"
+          }
         >
           <Database size={16} />
           <span
@@ -164,11 +178,11 @@ const Topbar: React.FC<TopbarProps> = ({
               width: "8px",
               height: "8px",
               borderRadius: "var(--radius-full)",
-              backgroundColor: "var(--color-success)",
+              backgroundColor: liveConnected ? "var(--color-success)" : "var(--color-danger)",
               display: "inline-block",
             }}
           />
-          Live
+          {liveConnected ? "Live" : "Mất kết nối"}
         </div>
 
         {/* Notification Bell Dropdown */}
@@ -391,10 +405,14 @@ const Topbar: React.FC<TopbarProps> = ({
                     margin: "2px 0 0 0",
                   }}
                 >
-                  hoang@admin.com
+                  {adminProfile?.username || "—"}
                 </p>
               </div>
               <button
+                onClick={() => {
+                  setShowProfileMenu(false);
+                  setShowProfileModal(true);
+                }}
                 style={{
                   display: "flex",
                   alignItems: "center",
@@ -409,24 +427,7 @@ const Topbar: React.FC<TopbarProps> = ({
                   color: "var(--text-primary)",
                 }}
               >
-                <User size={16} /> Hồ sơ cá nhân
-              </button>
-              <button
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  gap: "10px",
-                  width: "100%",
-                  padding: "10px 16px",
-                  background: "none",
-                  border: "none",
-                  textAlign: "left",
-                  cursor: "pointer",
-                  fontSize: "13px",
-                  color: "var(--text-primary)",
-                }}
-              >
-                <ShieldCheck size={16} /> Cấu hình 2FA
+                <User size={16} /> Hồ sơ & đổi mật khẩu
               </button>
               <div
                 style={{
@@ -460,6 +461,14 @@ const Topbar: React.FC<TopbarProps> = ({
           )}
         </div>
       </div>
+      {showProfileModal && (
+        <AdminProfileModal
+          onClose={() => setShowProfileModal(false)}
+          onNameChanged={(name) =>
+            setAdminProfile((prev) => (prev ? { ...prev, name } : prev))
+          }
+        />
+      )}
     </header>
   );
 };
