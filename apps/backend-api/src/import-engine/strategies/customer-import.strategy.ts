@@ -1,5 +1,6 @@
 import { Injectable } from "@nestjs/common";
 import { prisma } from "@salon/database";
+import { isUniqueViolation } from "../../prisma-errors";
 import { BaseImportStrategy } from "./base-import.strategy";
 
 @Injectable()
@@ -120,7 +121,9 @@ export class CustomerImportStrategy extends BaseImportStrategy {
         errors.push({
           row: rowNum,
           data: row,
-          reason: `Lỗi hệ thống: ${err.message || err}`,
+          reason: isUniqueViolation(err, "phone")
+            ? "Số điện thoại đã thuộc về khách hàng khác trong salon"
+            : `Lỗi hệ thống: ${err.message || err}`,
         });
       }
     }

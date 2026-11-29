@@ -291,6 +291,8 @@ model User {
 
   @@index([tenantId])
   @@index([roleId])
+  // Duy nhất (tenant_id, login_id) cho bản ghi chưa xóa: partial index "users_tenant_login_active_key"
+  // viết tay trong migration 20261129120145_unique_login_and_customer_phone (Prisma 5 chưa khai báo được)
   @@map("users")
 }
 
@@ -352,6 +354,8 @@ model Customer {
   invoices          Invoice[]
 
   @@index([tenantId, branchId])
+  // Duy nhất (tenant_id, phone) cho bản ghi chưa xóa: partial index "customers_tenant_phone_active_key"
+  // viết tay trong migration 20261129120145_unique_login_and_customer_phone (Prisma 5 chưa khai báo được)
   @@map("customers")
 }
 

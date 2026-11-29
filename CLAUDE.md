@@ -54,6 +54,7 @@ pnpm --filter backend-api exec nest build      # backend chạy từ dist/
   - `--create-only` luôn tạo file kể cả khi không có gì đổi ("This is an empty migration") — xóa file rỗng đó.
   - DB triển khai (Supabase mới khi có) chỉ dùng `npx prisma migrate deploy`.
   - Script tắt: `pnpm --filter @salon/database db:migrate | db:deploy | db:status | db:seed:system`.
+- Ràng buộc duy nhất có điều kiện (partial unique index, Prisma 5 chưa khai báo được) **viết tay trong `migration.sql`** và ghi comment ở model — hiện có `users (tenant_id, login_id)` và `customers (tenant_id, phone)`, chỉ áp cho bản ghi chưa xóa. Prisma không coi chúng là lệch. Không thêm `@@unique` trùng. Ở backend bắt lỗi trùng bằng `isUniqueViolation(error, "<cột>")` (`src/prisma-errors.ts`) → trả `409`.
 - Default của cột mảng `Decimal[]`: viết bằng `dbgenerated("<dạng Postgres lưu>")`, không dùng `@default([])` — Postgres tự viết lại biểu thức nên Prisma sẽ báo lệch mãi (xem `services.additionalPrices`).
 - Backup local trước khi đổi cấu trúc: `pg_dump` (PostgreSQL 18, `C:/Program Files/PostgreSQL/18/bin`) ra `D:/WorkSpace/web-project/db-backups/` (ngoài repo).
 - Seed:

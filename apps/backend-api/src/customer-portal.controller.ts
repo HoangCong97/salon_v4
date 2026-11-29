@@ -10,6 +10,7 @@ import {
 } from "@nestjs/common";
 import { prisma } from "@salon/database";
 import { Public } from "./security/auth";
+import { isUniqueViolation } from "./prisma-errors";
 
 // Trang đặt lịch của khách hàng — không yêu cầu đăng nhập
 @Public()
@@ -405,7 +406,6 @@ export class CustomerPortalController {
       const {
         branchId,
         customerName,
-        customerPhone,
         customerEmail,
         serviceId,
         staffId,
@@ -413,6 +413,8 @@ export class CustomerPortalController {
         time,
         note,
       } = body;
+      // SĐT có khoảng trắng thừa sẽ tạo thành khách khác → cắt trước khi tìm/tạo
+      const customerPhone = (body.customerPhone || "").trim();
 
       if (
         !branchId ||
@@ -447,16 +449,25 @@ export class CustomerPortalController {
       });
 
       if (!customer) {
-        customer = await prisma.customer.create({
-          data: {
-            tenantId,
-            branchId,
-            name: customerName,
-            phone: customerPhone,
-            email: customerEmail || null,
-            credibilityScore: 100,
-          },
-        });
+        try {
+          customer = await prisma.customer.create({
+            data: {
+              tenantId,
+              branchId,
+              name: customerName,
+              phone: customerPhone,
+              email: customerEmail || null,
+              credibilityScore: 100,
+            },
+          });
+        } catch (error) {
+          // Hai lượt đặt cùng lúc cùng SĐT: lượt sau dùng lại khách vừa được tạo
+          if (!isUniqueViolation(error, "phone")) throw error;
+          customer = await prisma.customer.findFirst({
+            where: { tenantId, phone: customerPhone, deletedAt: null },
+          });
+          if (!customer) throw error;
+        }
       }
 
       // 3. Parse booking start & end times

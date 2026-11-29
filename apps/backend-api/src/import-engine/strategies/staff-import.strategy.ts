@@ -1,6 +1,7 @@
 import { Injectable } from "@nestjs/common";
 import { prisma } from "@salon/database";
 import { hashPassword } from "../../security/password";
+import { isUniqueViolation } from "../../prisma-errors";
 import { BaseImportStrategy } from "./base-import.strategy";
 
 @Injectable()
@@ -187,7 +188,9 @@ export class StaffImportStrategy extends BaseImportStrategy {
         errors.push({
           row: rowNum,
           data: row,
-          reason: `Lỗi hệ thống: ${err.message || err}`,
+          reason: isUniqueViolation(err, "login_id")
+            ? "ID đăng nhập đã được sử dụng trong salon"
+            : `Lỗi hệ thống: ${err.message || err}`,
         });
       }
     }

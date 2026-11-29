@@ -1,6 +1,6 @@
 # Kế hoạch cải thiện Database (salon_v4)
 
-> Trạng thái: **Đang thực hiện** — xong GĐ 0, 1, 2 · Ngày khảo sát: 29/11/2026 · Nguồn số liệu: DB local `salon_v4_local`, schema `packages/database/prisma/schema.prisma`.
+> Trạng thái: **Đang thực hiện** — xong GĐ 0, 1, 2, 3 · Ngày khảo sát: 29/11/2026 · Nguồn số liệu: DB local `salon_v4_local`, schema `packages/database/prisma/schema.prisma`.
 
 > **Bối cảnh môi trường (cập nhật 29/11/2026):** Supabase cũ của dự án **đã hỏng và không dùng nữa**. Mọi việc trong kế hoạch này làm trên **Postgres local** (`salon_v4_local`) — đây là DB làm việc duy nhất hiện tại. Sau này sẽ tạo **Supabase mới** và dựng schema từ chuỗi migration (xem "Khi kết nối Supabase mới" ở cuối file).
 
@@ -227,6 +227,24 @@ model Invoice {
 
 **Kiểm chứng:** tạo nhân viên trùng login ID trong cùng salon → 409; khác salon → thành công; xóa mềm rồi tạo lại → thành công.
 **Hoàn tác:** `DROP INDEX`.
+
+### ✅ Kết quả thực hiện (29/11/2026)
+
+- **Kiểm tra dữ liệu trước:** 0 trùng `(tenant_id, login_id)`, 0 `login_id` rỗng, mọi `login_id` đã viết thường; 0 trùng `(tenant_id, phone)` ở khách chưa xóa, 0 SĐT rỗng. Backup: `db-backups/salon_v4_local_20261129_1901_before_gd3.dump`.
+- **Chốt `login_id` rỗng:** chọn điều kiện `login_id <> ''` (không bắt buộc ở tầng DB). API tạo/sửa nhân viên đã bắt buộc nhập và nay chặn cả chuỗi toàn khoảng trắng — siết thêm sau nếu cần.
+- **Migration** `20261129120145_unique_login_and_customer_phone` (viết tay, 2 partial unique index):
+  - `users_tenant_login_active_key` ON `users (tenant_id, login_id) WHERE deleted_at IS NULL AND login_id <> ''`
+  - `customers_tenant_phone_active_key` ON `customers (tenant_id, phone) WHERE deleted_at IS NULL AND phone IS NOT NULL AND phone <> ''`
+  - Đã thử: Prisma **không** coi 2 index này là lệch — `migrate diff` (migration ↔ schema, DB ↔ schema) rỗng, `migrate dev --create-only` sau đó chỉ sinh migration rỗng. `schema.prisma` có comment ở model `User`/`Customer` trỏ về migration này; **không** thêm `@@unique` trùng.
+  - Lỗi vi phạm trả về P2002 với `meta.target = ["tenant_id","login_id"]` / `["tenant_id","phone"]`.
+- **Code đi kèm** (helper `apps/backend-api/src/prisma-errors.ts`: `isUniqueViolation(error, column)`, `cleanPhone`):
+  - `staff.controller.ts`: tạo/sửa bắt P2002 → `409`; phần sửa nay `trim()` login ID như phần tạo; chặn login ID toàn khoảng trắng → `400`.
+  - `customer.controller.ts`: tạo/sửa **trước đây không kiểm tra trùng SĐT** → nay kiểm tra + bắt P2002 → `409` "Số điện thoại này đã thuộc về khách hàng khác trong salon"; SĐT được `trim()`, chuỗi rỗng lưu `null` (trước đây phần sửa có thể lưu `''`).
+  - `customer-portal.controller.ts` (đặt lịch online): hai lượt đặt cùng lúc cùng SĐT mới → lượt sau dùng lại khách vừa tạo thay vì lỗi; SĐT được `trim()`.
+  - Import nhân viên/khách: mỗi dòng đã có `try/catch` riêng (không hỏng cả lô) → dòng trùng nay báo lý do rõ ràng thay vì "Lỗi hệ thống: …".
+  - `auth.controller.ts`: **giữ** vòng thử mật khẩu — vẫn cần khi đăng nhập không kèm salon hoặc nhiều salon trùng tên.
+- **Kiểm chứng qua API thật (14/14 đạt):** trùng login ID → 409 (kể cả khác hoa thường/khoảng trắng); 3 yêu cầu tạo cùng lúc → đúng 1 `201`, 2 `409`; sửa sang login ID đã có → 409; xóa mềm rồi tạo lại → 201; khách trùng SĐT khi tạo/sửa → 409; xóa SĐT → `null`; nhiều khách không SĐT → đều 201; 3 yêu cầu tạo khách cùng SĐT cùng lúc → 1 thành công; 2 lượt đặt lịch online cùng lúc → cả 2 thành công, chỉ 1 hồ sơ khách. Khác salon được trùng login ID/SĐT (thử trong transaction rồi ROLLBACK). Dữ liệu thử đã dọn — số dòng về đúng như trước.
+- **Chưa làm (ngoài phạm vi):** chuẩn hóa định dạng SĐT (`0971 218 625` và `0971218625` vẫn là hai giá trị khác nhau) — nên làm cùng GĐ 4 nếu cần.
 
 ---
 

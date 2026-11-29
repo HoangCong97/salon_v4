@@ -12,6 +12,7 @@ import {
 } from "@nestjs/common";
 import { prisma } from "@salon/database";
 import { hashPassword } from "./security/password";
+import { isUniqueViolation } from "./prisma-errors";
 import { deleteOldFile } from "./file-utils";
 import { NotificationGateway } from "./notification.gateway";
 
@@ -479,7 +480,7 @@ export class StaffController {
     },
   ) {
     try {
-      if (!body.name || !body.loginId || !body.password) {
+      if (!body.name || !body.loginId?.trim() || !body.password) {
         throw new HttpException(
           "Tên, ID đăng nhập và Mật khẩu là bắt buộc",
           HttpStatus.BAD_REQUEST,
@@ -588,6 +589,13 @@ export class StaffController {
       };
     } catch (error) {
       if (error instanceof HttpException) throw error;
+      // Hai yêu cầu tạo cùng lúc vượt qua bước kiểm tra ở trên → DB chặn bằng unique index
+      if (isUniqueViolation(error, "login_id")) {
+        throw new HttpException(
+          "ID đăng nhập này đã được sử dụng trong hệ thống",
+          HttpStatus.CONFLICT,
+        );
+      }
       throw new HttpException(
         `Failed to create staff member: ${(error as any).message}`,
         HttpStatus.INTERNAL_SERVER_ERROR,
@@ -618,7 +626,8 @@ export class StaffController {
     },
   ) {
     try {
-      if (!body.name || !body.loginId) {
+      const loginId = (body.loginId || "").toLowerCase().trim();
+      if (!body.name || !loginId) {
         throw new HttpException(
           "Tên và ID đăng nhập là bắt buộc",
           HttpStatus.BAD_REQUEST,
@@ -639,11 +648,11 @@ export class StaffController {
 
       // Check loginId uniqueness if loginId changed
       if (
-        body.loginId.toLowerCase() !== (existing.loginId || "").toLowerCase()
+        loginId !== (existing.loginId || "").toLowerCase()
       ) {
         const loginIdExists = await prisma.user.findFirst({
           where: {
-            loginId: body.loginId.toLowerCase(),
+            loginId,
             tenantId,
             id: { not: id },
             deletedAt: null,
@@ -661,7 +670,7 @@ export class StaffController {
       // Prepare updates
       const updateData: any = {
         name: body.name,
-        loginId: body.loginId.toLowerCase(),
+        loginId,
         email: body.email ? body.email.toLowerCase() : null,
         phone: body.phone ?? null,
         sex: body.sex ?? null,
@@ -750,6 +759,12 @@ export class StaffController {
       };
     } catch (error) {
       if (error instanceof HttpException) throw error;
+      if (isUniqueViolation(error, "login_id")) {
+        throw new HttpException(
+          "ID đăng nhập này đã được sử dụng bởi nhân viên khác",
+          HttpStatus.CONFLICT,
+        );
+      }
       throw new HttpException(
         `Failed to update staff member: ${(error as any).message}`,
         HttpStatus.INTERNAL_SERVER_ERROR,

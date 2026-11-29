@@ -14,6 +14,19 @@ import {
 import { prisma } from "@salon/database";
 import { hashPassword, withoutPassword } from "./security/password";
 import { NotificationGateway } from "./notification.gateway";
+import { cleanPhone, isUniqueViolation } from "./prisma-errors";
+
+const DUPLICATE_PHONE = "Số điện thoại này đã thuộc về khách hàng khác trong salon";
+
+/** Kiểm tra SĐT đã có khách khác (chưa xóa) trong salon dùng chưa */
+async function assertPhoneAvailable(tenantId: string, phone: string | null, exceptId?: string) {
+  if (!phone) return;
+  const taken = await prisma.customer.findFirst({
+    where: { tenantId, phone, deletedAt: null, id: exceptId ? { not: exceptId } : undefined },
+    select: { id: true },
+  });
+  if (taken) throw new HttpException(DUPLICATE_PHONE, HttpStatus.CONFLICT);
+}
 
 @Controller("api/tenants/:tenantId/customers")
 export class CustomerController {
@@ -77,12 +90,15 @@ export class CustomerController {
         );
       }
 
+      const phone = cleanPhone(body.phone);
+      await assertPhoneAvailable(tenantId, phone);
+
       const created = await prisma.customer.create({
         data: {
           tenantId,
           branchId: body.branchId || null,
           name: body.name,
-          phone: body.phone || null,
+          phone,
           email: body.email || null,
           password: body.password ? await hashPassword(body.password) : null,
           credibilityScore:
@@ -101,6 +117,9 @@ export class CustomerController {
       return withoutPassword(created);
     } catch (error) {
       if (error instanceof HttpException) throw error;
+      if (isUniqueViolation(error, "phone")) {
+        throw new HttpException(DUPLICATE_PHONE, HttpStatus.CONFLICT);
+      }
       throw new HttpException(
         `Failed to create customer: ${(error as any).message}`,
         HttpStatus.INTERNAL_SERVER_ERROR,
@@ -141,12 +160,15 @@ export class CustomerController {
         throw new HttpException("Customer not found", HttpStatus.NOT_FOUND);
       }
 
+      const phone = cleanPhone(body.phone);
+      await assertPhoneAvailable(tenantId, phone, id);
+
       const updated = await prisma.customer.update({
         where: { id },
         data: {
           name: body.name,
           branchId: body.branchId || null,
-          phone: body.phone ?? null,
+          phone,
           email: body.email ?? null,
           password:
             body.password === undefined
@@ -171,6 +193,9 @@ export class CustomerController {
       return withoutPassword(updated);
     } catch (error) {
       if (error instanceof HttpException) throw error;
+      if (isUniqueViolation(error, "phone")) {
+        throw new HttpException(DUPLICATE_PHONE, HttpStatus.CONFLICT);
+      }
       throw new HttpException(
         `Failed to update customer: ${(error as any).message}`,
         HttpStatus.INTERNAL_SERVER_ERROR,
