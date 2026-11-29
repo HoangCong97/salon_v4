@@ -968,6 +968,163 @@ export class SuperAdminController {
     }
   }
 
+  /** Chủ salon = tài khoản vai trò Admin tạo sớm nhất của salon */
+  private findOwnerAccount(tenantId: string) {
+    return prisma.user.findFirst({
+      where: {
+        tenantId,
+        deletedAt: null,
+        role: { name: { equals: "admin", mode: "insensitive" }, deletedAt: null },
+      },
+      orderBy: { createdAt: "asc" },
+      select: { id: true, name: true, loginId: true, status: true },
+    });
+  }
+
+  // 11b. XEM TÀI KHOẢN ĐĂNG NHẬP CỦA CHỦ SALON
+  @Get("tenants/:id/owner-account")
+  async getOwnerAccount(@Param("id") id: string) {
+    try {
+      const tenant = await prisma.tenant.findFirst({
+        where: { id, deletedAt: null },
+        select: { phone: true },
+      });
+      if (!tenant) {
+        throw new HttpException("Không tìm thấy salon", HttpStatus.NOT_FOUND);
+      }
+      const account = await this.findOwnerAccount(id);
+      return {
+        exists: !!account,
+        account,
+        tenantRef: tenant.phone,
+        suggestedLoginId: tenant.phone ? normalizePhone(tenant.phone) : "",
+      };
+    } catch (error) {
+      if (error instanceof HttpException) throw error;
+      throw new HttpException(
+        `Không tải được tài khoản chủ salon: ${(error as any).message}`,
+        HttpStatus.INTERNAL_SERVER_ERROR,
+      );
+    }
+  }
+
+  // 11c. TẠO TÀI KHOẢN CHỦ SALON (salon cũ chưa có) HOẶC ĐẶT LẠI MẬT KHẨU
+  @Put("tenants/:id/owner-account")
+  async setOwnerAccount(
+    @Param("id") id: string,
+    @Body() body: { password?: string; loginId?: string },
+    @Req() req: Request,
+  ) {
+    try {
+      const password = body.password || "";
+      if (password.length < 6) {
+        throw new HttpException(
+          "Mật khẩu phải có ít nhất 6 ký tự",
+          HttpStatus.BAD_REQUEST,
+        );
+      }
+
+      const tenant = await prisma.tenant.findFirst({
+        where: { id, deletedAt: null },
+        include: { branches: { where: { deletedAt: null }, select: { id: true } } },
+      });
+      if (!tenant) {
+        throw new HttpException("Không tìm thấy salon", HttpStatus.NOT_FOUND);
+      }
+
+      const passwordHash = await hashPassword(password);
+      const existing = await this.findOwnerAccount(id);
+
+      // Đã có tài khoản chủ: chỉ đặt lại mật khẩu
+      if (existing) {
+        await prisma.user.update({
+          where: { id: existing.id },
+          data: { password: passwordHash },
+        });
+        await this.audit(
+          req,
+          `Đặt lại mật khẩu chủ salon "${tenant.name}" (Tài khoản: ${existing.loginId})`,
+          { tenantId: id, loginId: existing.loginId },
+          id,
+          "WARN",
+        );
+        return { created: false, account: existing, tenantRef: tenant.phone };
+      }
+
+      // Chưa có: tạo tài khoản chủ, ID đăng nhập mặc định là SĐT salon
+      const loginId = (body.loginId?.trim() || normalizePhone(tenant.phone || ""))
+        .toLowerCase()
+        .trim();
+      if (!loginId) {
+        throw new HttpException(
+          "Salon chưa có số điện thoại, vui lòng nhập ID đăng nhập",
+          HttpStatus.BAD_REQUEST,
+        );
+      }
+      const taken = await prisma.user.findFirst({
+        where: { tenantId: id, loginId, deletedAt: null },
+        select: { name: true },
+      });
+      if (taken) {
+        throw new HttpException(
+          `ID đăng nhập "${loginId}" đã thuộc về nhân viên "${taken.name}" của salon này`,
+          HttpStatus.CONFLICT,
+        );
+      }
+
+      const roles = await ensureStandardRolesAndPermissions(id);
+      const adminRole = roles.find((r) => r.name.toLowerCase() === "admin");
+      if (!adminRole) {
+        throw new Error("Không tạo được vai trò Admin cho salon");
+      }
+
+      const account = await prisma.$transaction(async (tx) => {
+        const user = await tx.user.create({
+          data: {
+            tenantId: id,
+            roleId: adminRole.id,
+            name: tenant.ownerName || tenant.name,
+            loginId,
+            email: tenant.email ? tenant.email.toLowerCase() : null,
+            phone: tenant.phone,
+            password: passwordHash,
+            status: "ACTIVE",
+          },
+          select: { id: true, name: true, loginId: true, status: true },
+        });
+        await tx.userSetting.create({
+          data: { userId: user.id, theme: "light", language: "vi" },
+        });
+        if (tenant.branches.length > 0) {
+          await tx.userBranch.createMany({
+            data: tenant.branches.map((b) => ({ userId: user.id, branchId: b.id })),
+          });
+        }
+        return user;
+      });
+
+      await this.audit(
+        req,
+        `Tạo tài khoản chủ salon "${tenant.name}" (Tài khoản: ${account.loginId})`,
+        { tenantId: id, loginId: account.loginId },
+        id,
+      );
+      return { created: true, account, tenantRef: tenant.phone };
+    } catch (error) {
+      if (error instanceof HttpException) throw error;
+      if (isUniqueViolation(error)) {
+        throw new HttpException(
+          "ID đăng nhập đã tồn tại trong salon này",
+          HttpStatus.CONFLICT,
+        );
+      }
+      throw new HttpException(
+        `Không cập nhật được tài khoản chủ salon: ${(error as any).message}`,
+        HttpStatus.INTERNAL_SERVER_ERROR,
+      );
+    }
+  }
+
   // 12. GET INVOICES FOR A TENANT
   @Get("tenants/:id/invoices")
   async getTenantInvoices(@Param("id") id: string) {
