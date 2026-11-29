@@ -9,6 +9,7 @@ import { Reflector } from "@nestjs/core";
 import { JwtService } from "@nestjs/jwt";
 import { Request } from "express";
 import { AuthPayload, IS_PUBLIC, extractBearerToken } from "./auth";
+import { getTenantAccessStatus } from "./tenant-status";
 
 const MUTATION_METHODS = ["POST", "PUT", "PATCH", "DELETE"];
 
@@ -16,6 +17,9 @@ const MUTATION_METHODS = ["POST", "PUT", "PATCH", "DELETE"];
  * Guard toàn cục: mọi API yêu cầu access token trừ route gắn @Public().
  * - /api/super-admin/* chỉ dành cho token Super Admin.
  * - Token nhân viên chỉ truy cập được :tenantId của chính salon mình.
+ * - Salon đã xóa: chặn mọi request. Salon bị tạm ngưng (hoặc nhân viên bị tạm ngưng):
+ *   chỉ được xem, chặn mọi thao tác ghi. Trạng thái salon đọc từ DB (cache ngắn) nên
+ *   có hiệu lực ngay cả với token cấp trước khi salon bị tạm ngưng.
  * - Header x-user-id / x-user-status được ghi đè từ token, không tin giá trị client gửi.
  */
 @Injectable()
@@ -25,7 +29,7 @@ export class AuthGuard implements CanActivate {
     private readonly reflector: Reflector,
   ) {}
 
-  canActivate(context: ExecutionContext): boolean {
+  async canActivate(context: ExecutionContext): Promise<boolean> {
     if (context.getType() !== "http") return true;
 
     const isPublic = this.reflector.getAllAndOverride<boolean>(IS_PUBLIC, [
@@ -57,10 +61,24 @@ export class AuthGuard implements CanActivate {
       throw new ForbiddenException("Không có quyền truy cập dữ liệu của salon khác");
     }
 
-    if (payload.status === "SUSPENDED" && MUTATION_METHODS.includes(req.method)) {
-      throw new ForbiddenException(
-        "Tài khoản đang bị tạm ngưng, không được phép thực hiện thao tác này.",
-      );
+    const tenantStatus = payload.tenantId
+      ? await getTenantAccessStatus(payload.tenantId)
+      : "DELETED";
+    if (tenantStatus === "DELETED") {
+      throw new UnauthorizedException("Salon không còn tồn tại trên hệ thống");
+    }
+
+    if (MUTATION_METHODS.includes(req.method)) {
+      if (tenantStatus === "SUSPENDED") {
+        throw new ForbiddenException(
+          "Salon đang bị tạm ngưng, chỉ được xem dữ liệu. Vui lòng liên hệ bộ phận hỗ trợ.",
+        );
+      }
+      if (payload.status === "SUSPENDED") {
+        throw new ForbiddenException(
+          "Tài khoản đang bị tạm ngưng, không được phép thực hiện thao tác này.",
+        );
+      }
     }
 
     req.headers["x-user-id"] = payload.sub;

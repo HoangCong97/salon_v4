@@ -13,7 +13,11 @@ import {
 import { prisma } from "@salon/database";
 import { TENANT_STATUSES } from "@salon/shared-types";
 import { Request } from "express";
-import { assertInList } from "./prisma-errors";
+import { assertInList, isUniqueViolation } from "./prisma-errors";
+import { normalizePhone } from "./phone";
+import { hashPassword } from "./security/password";
+import { invalidateTenantStatus } from "./security/tenant-status";
+import { ensureStandardRolesAndPermissions } from "./staff.controller";
 import { NotificationGateway } from "./notification.gateway";
 import { createNotification, writeAuditLog, AuditStatus } from "./system-log";
 
@@ -379,51 +383,143 @@ export class SuperAdminController {
     }
   }
 
-  // 5. CREATE NEW TENANT (SALON)
+  // 5. CREATE NEW TENANT (SALON) — kèm tài khoản đăng nhập của chủ salon
+  // Chủ salon đăng nhập tenant-portal bằng: Cửa hàng = SĐT salon, ID đăng nhập = SĐT, mật khẩu do admin nhập.
   @Post("tenants")
   async createTenant(
     @Body()
     body: {
-      name: string;
-      owner: string;
-      phone: string;
-      email: string;
-      plan: string;
-      address: string;
+      name?: string;
+      owner?: string;
+      phone?: string;
+      email?: string;
+      plan?: string;
+      address?: string;
+      password?: string;
     },
     @Req() req: Request,
   ) {
+    let createdTenantId: string | null = null;
     try {
-      // Find the plan by code
-      const plan = await prisma.saasPlan.findFirst({
-        where: { code: body.plan.toUpperCase(), deletedAt: null },
-      });
+      const name = body.name?.trim();
+      const owner = body.owner?.trim();
+      const phone = normalizePhone(body.phone?.trim() || "");
+      const email = body.email?.trim() || null;
+      const address = body.address?.trim() || null;
+      const password = body.password || "";
 
-      const tenant = await prisma.tenant.create({
-        data: {
-          name: body.name,
-          ownerName: body.owner,
-          phone: body.phone,
-          email: body.email,
-          address: body.address,
-          status: "ACTIVE",
-          planId: plan ? plan.id : null,
-        },
-        include: {
-          plan: true,
-        },
-      });
+      if (!name || !owner || !phone) {
+        throw new HttpException(
+          "Tên salon, tên chủ sở hữu và số điện thoại là bắt buộc",
+          HttpStatus.BAD_REQUEST,
+        );
+      }
+      if (!/^0\d{8,10}$/.test(phone)) {
+        throw new HttpException("Số điện thoại không hợp lệ", HttpStatus.BAD_REQUEST);
+      }
+      if (password.length < 6) {
+        throw new HttpException(
+          "Mật khẩu của chủ salon phải có ít nhất 6 ký tự",
+          HttpStatus.BAD_REQUEST,
+        );
+      }
 
-      // Auto-create a default branch for the new salon tenant
-      await prisma.branch.create({
-        data: {
-          tenantId: tenant.id,
-          name: `${body.name} - Chi nhánh Trụ Sở`,
-          phone: body.phone,
-          email: body.email,
-          address: body.address,
-        },
+      // "FREE" (hoặc để trống) = dùng thử, không gắn gói; mã khác phải là gói đang có
+      const planCode = (body.plan || "FREE").trim().toUpperCase();
+      const plan =
+        planCode === "FREE"
+          ? null
+          : await prisma.saasPlan.findFirst({
+              where: { code: planCode, deletedAt: null },
+            });
+      if (planCode !== "FREE" && !plan) {
+        throw new HttpException(
+          `Gói cước "${planCode}" không tồn tại`,
+          HttpStatus.BAD_REQUEST,
+        );
+      }
+
+      // SĐT salon dùng để đăng nhập nên không được trùng với salon khác
+      const duplicate = await prisma.tenant.findFirst({
+        where: { phone, deletedAt: null },
+        select: { name: true },
       });
+      if (duplicate) {
+        throw new HttpException(
+          `Số điện thoại này đã được dùng cho salon "${duplicate.name}"`,
+          HttpStatus.CONFLICT,
+        );
+      }
+
+      // Dùng thử 14 ngày; gói trả phí do admin cấp có hiệu lực 1 tháng (như khi duyệt hóa đơn)
+      const planStartedAt = new Date();
+      const planExpiresAt = new Date(planStartedAt);
+      if (plan) planExpiresAt.setMonth(planExpiresAt.getMonth() + 1);
+      else planExpiresAt.setDate(planExpiresAt.getDate() + 14);
+
+      const passwordHash = await hashPassword(password);
+
+      const { tenant, ownerUser } = await prisma.$transaction(async (tx) => {
+        const tenant = await tx.tenant.create({
+          data: {
+            name,
+            ownerName: owner,
+            phone,
+            email,
+            address,
+            status: "ACTIVE",
+            planId: plan ? plan.id : null,
+            planStatus: plan ? "ACTIVE" : "TRIAL",
+            planStartedAt,
+            planExpiresAt,
+          },
+          include: { plan: true },
+        });
+
+        // Chi nhánh mặc định cho salon mới
+        const branch = await tx.branch.create({
+          data: {
+            tenantId: tenant.id,
+            name: `${name} - Chi nhánh Trụ Sở`,
+            phone,
+            email,
+            address,
+          },
+        });
+
+        const ownerUser = await tx.user.create({
+          data: {
+            tenantId: tenant.id,
+            name: owner,
+            loginId: phone.toLowerCase(),
+            email: email ? email.toLowerCase() : null,
+            phone,
+            password: passwordHash,
+            status: "ACTIVE",
+          },
+        });
+        await tx.userSetting.create({
+          data: { userId: ownerUser.id, theme: "light", language: "vi" },
+        });
+        await tx.userBranch.create({
+          data: { userId: ownerUser.id, branchId: branch.id },
+        });
+
+        return { tenant, ownerUser };
+      });
+      createdTenantId = tenant.id;
+
+      // Tạo vai trò & quyền chuẩn rồi gán chủ salon làm Admin
+      const roles = await ensureStandardRolesAndPermissions(tenant.id);
+      const adminRole = roles.find((r) => r.name.toLowerCase() === "admin");
+      if (!adminRole) {
+        throw new Error("Không tạo được vai trò Admin cho salon");
+      }
+      await prisma.user.update({
+        where: { id: ownerUser.id },
+        data: { roleId: adminRole.id },
+      });
+      createdTenantId = null;
 
       // Emit WebSocket event
       this.notificationGateway.broadcast("tenant.created", {
@@ -438,8 +534,13 @@ export class SuperAdminController {
 
       await this.audit(
         req,
-        `Tạo salon mới "${tenant.name}"`,
-        { tenantId: tenant.id, plan: body.plan, owner: body.owner },
+        `Tạo salon mới "${tenant.name}" kèm tài khoản chủ salon`,
+        {
+          tenantId: tenant.id,
+          plan: planCode,
+          owner,
+          ownerLoginId: ownerUser.loginId,
+        },
         tenant.id,
       );
       await createNotification(this.notificationGateway, {
@@ -458,10 +559,24 @@ export class SuperAdminController {
         plan: tenant.plan ? tenant.plan.code : "FREE",
         branchesCount: 1,
         createdAt: tenant.createdAt.toISOString(),
+        ownerLoginId: ownerUser.loginId,
       };
     } catch (error) {
+      // Gán vai trò lỗi sau khi đã tạo salon: xóa hẳn để admin tạo lại, không để salon thiếu quyền
+      if (createdTenantId) {
+        await prisma.tenant
+          .delete({ where: { id: createdTenantId } })
+          .catch((e) => console.error("Không dọn được salon tạo dở:", e));
+      }
+      if (error instanceof HttpException) throw error;
+      if (isUniqueViolation(error)) {
+        throw new HttpException(
+          "Thông tin salon / tài khoản bị trùng, vui lòng kiểm tra lại",
+          HttpStatus.CONFLICT,
+        );
+      }
       throw new HttpException(
-        `Failed to create tenant: ${(error as any).message}`,
+        `Không tạo được salon: ${(error as any).message}`,
         HttpStatus.INTERNAL_SERVER_ERROR,
       );
     }
@@ -493,6 +608,8 @@ export class SuperAdminController {
           },
         },
       });
+
+      invalidateTenantStatus(id);
 
       // Emit WebSocket event
       this.notificationGateway.broadcast("tenant.status-updated", {
@@ -601,6 +718,7 @@ export class SuperAdminController {
         createdAt: updated.createdAt.toISOString(),
       };
     } catch (error) {
+      if (error instanceof HttpException) throw error;
       throw new HttpException(
         `Failed to change tenant plan: ${(error as any).message}`,
         HttpStatus.INTERNAL_SERVER_ERROR,
@@ -812,6 +930,7 @@ export class SuperAdminController {
           updatedAt: new Date(),
         },
       });
+      invalidateTenantStatus(id);
       await this.audit(
         req,
         `Xóa salon "${deleted.name}"`,

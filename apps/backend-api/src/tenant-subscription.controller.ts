@@ -89,6 +89,8 @@ export class TenantSubscriptionController {
           ? tenant.planExpiresAt.toISOString()
           : null,
         planStatus,
+        // SUSPENDED: salon bị tạm ngưng, giao diện chuyển sang chỉ xem
+        tenantStatus: tenant.status,
         maxBranches: tenant.plan ? tenant.plan.maxBranches : 1,
         maxStaff: tenant.plan ? tenant.plan.maxStaff : 5,
         currentBranchesCount,

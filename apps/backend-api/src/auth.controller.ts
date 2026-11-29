@@ -19,13 +19,8 @@ import {
   clientIp,
   recordLoginFailure,
 } from "./security/login-rate-limit";
+import { normalizePhone } from "./phone";
 
-/** "+84 971.218.625" / "84971218625" → "0971218625"; không phải SĐT thì giữ nguyên */
-function normalizePhone(value: string): string {
-  const digits = value.replace(/[\s.\-()]/g, "");
-  if (!/^\+?\d{9,12}$/.test(digits)) return value;
-  return digits.replace(/^\+?84/, "0");
-}
 
 @Public()
 @Controller("api/auth")
@@ -96,6 +91,7 @@ export class AuthController {
           deletedAt: null,
         },
         include: {
+          tenant: { select: { status: true, deletedAt: true } },
           role: {
             include: {
               permissions: {
@@ -140,6 +136,12 @@ export class AuthController {
 
       if (fullUser.status !== "ACTIVE" && fullUser.status !== "SUSPENDED") {
         throw new HttpException("Tài khoản đã bị khóa", HttpStatus.FORBIDDEN);
+      }
+      if (fullUser.tenant.deletedAt) {
+        throw new HttpException(
+          "Salon không còn tồn tại trên hệ thống",
+          HttpStatus.FORBIDDEN,
+        );
       }
 
       // Ensure all standard roles and permissions exist for this tenant (run in background to avoid blocking login latency)
@@ -197,6 +199,8 @@ export class AuthController {
           "https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=100&q=80",
         permissions,
         status: fullUser.status,
+        // Salon bị tạm ngưng: chủ và nhân viên chỉ được xem (guard chặn thao tác ghi)
+        tenantStatus: fullUser.tenant.status,
         accessToken,
       };
     } catch (error) {
