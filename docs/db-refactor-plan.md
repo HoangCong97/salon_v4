@@ -1,6 +1,6 @@
 # Kế hoạch cải thiện Database (salon_v4)
 
-> Trạng thái: **Đề xuất — chưa thực hiện** · Ngày khảo sát: 29/11/2026 · Nguồn số liệu: DB local `salon_v4_local`, schema `packages/database/prisma/schema.prisma`.
+> Trạng thái: **Đang thực hiện** — xong GĐ 0, 1, 2 · Ngày khảo sát: 29/11/2026 · Nguồn số liệu: DB local `salon_v4_local`, schema `packages/database/prisma/schema.prisma`.
 
 > **Bối cảnh môi trường (cập nhật 29/11/2026):** Supabase cũ của dự án **đã hỏng và không dùng nữa**. Mọi việc trong kế hoạch này làm trên **Postgres local** (`salon_v4_local`) — đây là DB làm việc duy nhất hiện tại. Sau này sẽ tạo **Supabase mới** và dựng schema từ chuỗi migration (xem "Khi kết nối Supabase mới" ở cuối file).
 
@@ -90,13 +90,16 @@ Số dòng các bảng lớn nhất (DB local): `invoice_items` 3.155 · `invoic
    Rồi so sánh với schema (`migrate diff --from-url <verify> --to-schema-datamodel ...` phải rỗng) và xóa DB tạm.
 4. Cập nhật script trong `packages/database/package.json`:
    - thêm `"db:migrate": "prisma migrate dev"`, `"db:deploy": "prisma migrate deploy"`;
-   - giữ `db:push` nhưng ghi chú *chỉ dùng thử nghiệm nhanh trên DB local*.
+   - ~~giữ `db:push`~~ → đã **bỏ** hẳn script `db:push` để tránh lỡ tay (xem kết quả bên dưới).
 5. Cập nhật `CLAUDE.md` mục 3 và `.agents/rules/database_rule.md` theo quy trình mới.
 
 ### Quy trình từ sau GĐ 1
 ```text
-Sửa schema.prisma
-  → npx prisma migrate dev --name <ten_ngan>   (trên DB local, sinh file migration)
+Backup DB local (pg_dump)
+  → Sửa schema.prisma
+  → npx prisma migrate dev --create-only --name <ten_ngan>   (sinh file, chưa áp)
+  → đọc migration.sql (DROP / đổi kiểu → hỏi trước)
+  → npx prisma migrate dev                                    (áp lên DB local)
   → review file SQL trong PR
   → merge → npx prisma migrate deploy           (trên DB triển khai — Supabase mới khi có)
 ```
@@ -172,6 +175,30 @@ model Invoice {
 
 **Kiểm chứng:** `EXPLAIN ANALYZE` truy vấn Dashboard/Báo cáo trước và sau — kỳ vọng chuyển từ `Seq Scan` sang `Index Scan`/`Bitmap Index Scan`.
 **Hoàn tác:** migration `DROP INDEX` tương ứng; không mất dữ liệu.
+
+### ✅ Kết quả thực hiện (29/11/2026)
+
+- **Backup trước khi đổi:** `db-backups/salon_v4_local_20261129_1849_before_gd2.dump`.
+- **Migration** `prisma/migrations/20261129115033_add_query_indexes/` — **46 `CREATE INDEX`**, không có `DROP`/`ALTER`/`UNIQUE`; schema chỉ thêm 46 dòng `@@index` (không chạy `prisma format` để diff gọn). Áp lên DB local bằng `migrate dev`: dữ liệu nguyên vẹn (2.043 hóa đơn), `migrate status` "up to date", chuỗi migration ↔ schema rỗng.
+- **Điều chỉnh so với đề xuất** (theo truy vấn thật trong code):
+  - `salary_advances`: `(tenant_id, branch_id, advance_date)` + `staff_id` thay cho `(tenant_id, staff_id, advance_date)` — `payroll.controller.ts` luôn lọc `tenantId + branchId`, rồi mới `staffId IN (…)` và khoảng ngày.
+  - `customers`: `(tenant_id, branch_id)` ghép thay cho 2 index đơn (ghép đã phủ lọc theo `tenant_id`).
+  - **Bổ sung** khóa ngoại 2b bỏ sót nhưng có dùng (lọc hoặc `include`): `staff_id` ở `employee_shifts`, `employee_attendances`, `employee_daily_turns`, `employee_monthly_payrolls`; `user_settings.user_id`; `service_package_details` (`service_package_id`, `service_id`); `employee_salary_configs.staff_id`.
+- **Chủ ý chưa đánh index** (khóa ngoại còn lại): `branch_id` đứng riêng ở các bảng đã có index ghép `(tenant_id, branch_id, …)` — truy vấn luôn kèm `tenant_id`, chi nhánh xóa mềm; `plan_id` ở `tenants`/`saas_invoices` (bảng rất nhỏ); `tenant_id`/`branch_id` ở các bảng con luôn truy cập qua khách/gói (`customer_points`, `customer_purchased_packages`, `package_usage_history`, `customer_reviews`); `package_usage_history.service_id`; các bảng chờ GĐ 5.
+- **`EXPLAIN ANALYZE` trước → sau** (tenant + chi nhánh lớn nhất):
+
+  | Truy vấn | Trước | Sau |
+  |---|---|---|
+  | Báo cáo tháng (`invoices` theo chi nhánh + `created_at`) | Seq Scan, bỏ 1.684 dòng | Bitmap Index Scan `invoices_tenant_id_branch_id_created_at_idx` |
+  | Lịch hẹn trong ngày (`bookings`) | Seq Scan, bỏ 1.164 dòng | Index Scan `bookings_tenant_id_branch_id_start_time_idx` |
+  | Xoay tua trong ngày (`employee_daily_turns`) | Seq Scan, bỏ 579 dòng | Bitmap Index Scan |
+  | Ca trực theo tuần (`employee_shifts`) | Seq Scan, bỏ 905 dòng | Bitmap Index Scan |
+  | Lịch sử khách (`invoices.customer_id`) | Seq Scan, bỏ 2.042 dòng | Bitmap Index Scan `invoices_customer_id_idx` |
+  | `include` dòng hóa đơn (`invoice_items WHERE invoice_id IN (…)`) | Seq Scan | Bitmap Index Scan `invoice_items_invoice_id_idx` |
+
+  Thời gian tuyệt đối đều < 1 ms vì dữ liệu local nhỏ; lợi ích thật nằm ở chỗ chi phí không còn tăng theo tổng số dòng của mọi salon. Khi viết dạng subquery/JOIN trên bảng nhỏ, Postgres vẫn có thể chọn Seq Scan + Hash Join — đó là lựa chọn đúng của planner, không phải thiếu index.
+- **Kiểm tra ứng dụng:** typecheck `backend-api`, `tenant-portal`, `internal-admin` đạt; `nest build` + chạy lại backend; gọi thật hóa đơn, lịch hẹn, xoay tua, ca trực, báo cáo tháng, bảng lương, ứng lương, chấm công, khách hàng → 200; không token → 401.
+- **Sẵn sàng sang GĐ 3.**
 
 ---
 
@@ -288,4 +315,4 @@ Mỗi PR: chạy trên DB local → typecheck 3 app → gọi thử API liên qu
 3. Chọn **một** trong hai cách nạp dữ liệu (không làm cả hai — sẽ trùng khóa):
    - **DB trống:** `SUPER_ADMIN_PASSWORD=<mật khẩu mạnh> npx tsx prisma/seed-system-data.ts --no-sample` → tạo 3 gói SaaS, 20 quyền chuẩn, Super Admin; không chèn cấu hình tích hợp giả, nhật ký/thông báo mẫu. Sau đó nhập SMS/Email/VNPAY/tài khoản ngân hàng thật ở Super Admin › Cài đặt. Đã thử trên DB trống dựng bằng `migrate deploy`: chạy lại nhiều lần không trùng, không ghi đè giá gói đã sửa. **Không** chạy `prisma/seed.ts` (xóa rồi tạo lại) trên môi trường thật.
    - **Chuyển dữ liệu từ local:** sau `migrate deploy`, `pg_dump --data-only --exclude-table=_prisma_migrations` từ local → `pg_restore` vào Supabase (không dùng `--disable-triggers`: Supabase không cấp quyền superuser) (`_prisma_migrations` đã có sẵn dòng `0_init` do `deploy` ghi, chép thêm sẽ trùng khóa), rồi so số dòng các bảng chính.
-5. Đặt `JWT_SECRET`, `CORS_ORIGINS`, `SUPER_ADMIN_PASSWORD` cho môi trường đó.
+4. Đặt `JWT_SECRET`, `CORS_ORIGINS`, `SUPER_ADMIN_PASSWORD` cho môi trường đó.
