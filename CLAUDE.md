@@ -58,7 +58,7 @@ pnpm --filter backend-api exec nest build      # backend chạy từ dist/
 - Backup local trước khi đổi cấu trúc: `pg_dump` (PostgreSQL 18, `C:/Program Files/PostgreSQL/18/bin`) ra `D:/WorkSpace/web-project/db-backups/` (ngoài repo).
 - Seed:
   - `prisma/seed.ts` (dev) **xóa và tạo lại** dữ liệu mẫu — không chạy trên DB đang có dữ liệu thật.
-  - `prisma/seed-system-data.ts` chạy lại an toàn (chỉ thêm khi thiếu): cấu hình hệ thống, Super Admin, thông báo mẫu, băm mật khẩu chữ thường còn sót. Chạy riêng: `npx tsx prisma/seed-system-data.ts`.
+  - `prisma/seed-system-data.ts` chạy lại an toàn (chỉ thêm khi thiếu): gói SaaS, quyền chuẩn, Super Admin, thông báo chào mừng, băm mật khẩu chữ thường còn sót — kèm **dữ liệu mẫu** cho dev (cấu hình tích hợp giả, nhật ký/thông báo mẫu, tài khoản ngân hàng mặc định cho chi nhánh). Chạy riêng: `pnpm --filter @salon/database db:seed:system`; môi trường thật thêm `-- --no-sample` (hoặc `SEED_SAMPLE_DATA=false` / `NODE_ENV=production`). Gói/quyền mặc định thêm vào đây, không thêm vào `seed.ts`.
 - Biến môi trường backend: `JWT_SECRET` (≥32 ký tự, bắt buộc ở production), `CORS_ORIGINS` (phân tách dấu phẩy, bắt buộc ở production), `SUPER_ADMIN_USERNAME`/`SUPER_ADMIN_PASSWORD` (dùng khi seed). Không ghi secret vào code hay commit.
 - Tài khoản seed: tenant `0971218625`, login `0971218625` (chủ salon) hoặc `tien.le` (nhân viên), mật khẩu `123456`. Đăng nhập nhanh qua **Dev Tools › Tài khoản** (Ctrl+Shift+D) — không đưa lại thông tin này lên trang đăng nhập.
 
