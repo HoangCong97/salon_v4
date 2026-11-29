@@ -20,6 +20,13 @@ import {
   recordLoginFailure,
 } from "./security/login-rate-limit";
 
+/** "+84 971.218.625" / "84971218625" → "0971218625"; không phải SĐT thì giữ nguyên */
+function normalizePhone(value: string): string {
+  const digits = value.replace(/[\s.\-()]/g, "");
+  if (!/^\+?\d{9,12}$/.test(digits)) return value;
+  return digits.replace(/^\+?84/, "0");
+}
+
 @Public()
 @Controller("api/auth")
 export class AuthController {
@@ -53,35 +60,39 @@ export class AuthController {
         );
       }
 
-      let tenantId: string | undefined;
+      // Tìm salon theo SĐT hoặc tên/thương hiệu — khớp CHÍNH XÁC (không phân biệt hoa thường).
+      // Không dùng "chứa chuỗi": nhập "Tóc" sẽ khớp mọi salon có chữ "Tóc" và gắn nhầm salon.
+      let tenantIds: string[] | undefined;
       if (tenantRef && tenantRef.trim().length > 0) {
-        const tenant = await prisma.tenant.findFirst({
+        const ref = tenantRef.trim().replace(/\s+/g, " ");
+        const tenants = await prisma.tenant.findMany({
           where: {
             OR: [
-              { phone: tenantRef.trim() },
-              { name: { contains: tenantRef.trim(), mode: "insensitive" } },
-              {
-                brandName: { contains: tenantRef.trim(), mode: "insensitive" },
-              },
+              { phone: { in: [...new Set([ref, normalizePhone(ref)])] } },
+              { name: { equals: ref, mode: "insensitive" } },
+              { brandName: { equals: ref, mode: "insensitive" } },
             ],
             deletedAt: null,
           },
+          select: { id: true },
+          orderBy: { createdAt: "asc" },
         });
 
-        if (!tenant) {
+        if (tenants.length === 0) {
           throw new HttpException(
             "Cửa hàng / Thương hiệu không tồn tại",
             HttpStatus.NOT_FOUND,
           );
         }
-        tenantId = tenant.id;
+        // Nhiều salon trùng tên: chọn đúng salon qua tài khoản + mật khẩu bên dưới
+        tenantIds = tenants.map((t) => t.id);
       }
 
       // Query users matching loginId with role and permissions included in a single query
       const users = await prisma.user.findMany({
         where: {
           loginId: loginIdVal.toLowerCase().trim(),
-          tenantId: tenantId,
+          tenantId: tenantIds ? { in: tenantIds } : undefined,
           deletedAt: null,
         },
         include: {
