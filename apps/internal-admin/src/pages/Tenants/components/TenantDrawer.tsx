@@ -20,6 +20,7 @@ import {
   SaasPaymentMethod,
 } from "@salon/shared-types";
 import { TenantData } from "../types";
+import { OwnerAccountCard } from "./OwnerAccountCard";
 
 interface TenantDrawerProps {
   selectedTenant: TenantData | null;
@@ -373,6 +374,9 @@ export const TenantDrawer: React.FC<TenantDrawerProps> = ({
                   </div>
                 </div>
               </div>
+
+              {/* Tài khoản đăng nhập của chủ salon */}
+              <OwnerAccountCard tenantId={selectedTenant.id} />
 
               {/* Subscription Plan details Section */}
               <div
