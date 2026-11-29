@@ -81,7 +81,7 @@ export default function BrandCard({
               style={{ width: "100%", height: "100%", objectFit: "cover" }}
             />
           ) : (
-            <Building2 size={32} style={{ color: "var(--color-primary)" }} />
+            <Building2 size={26} style={{ color: "var(--color-primary)" }} />
           )}
           <div className={styles.brandLogoUploadOverlay}>
             <Camera size={18} />
@@ -254,10 +254,11 @@ export default function BrandCard({
               display: "flex",
               alignItems: "center",
               gap: "6px",
-              height: "38px",
+              height: "32px",
+              fontSize: "13px",
             }}
           >
-            <Edit2 size={15} /> Cấu hình bằng biểu mẫu
+            <Edit2 size={14} /> Cấu hình thương hiệu
           </button>
         </div>
       </div>

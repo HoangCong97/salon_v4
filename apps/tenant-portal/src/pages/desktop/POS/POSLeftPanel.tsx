@@ -363,6 +363,8 @@ export const POSLeftPanel: React.FC<POSLeftPanelProps> = ({
                   fontWeight: "600",
                   fontSize: "13px",
                   cursor: "pointer",
+                  flexShrink: 0,
+                  whiteSpace: "nowrap",
                   transition:
                     "background 0.2s, border-color 0.2s, color 0.2s, box-shadow 0.2s",
                   boxShadow: isSelected
@@ -384,7 +386,7 @@ export const POSLeftPanel: React.FC<POSLeftPanelProps> = ({
           style={{
             display: "flex",
             gap: "12px",
-            alignItems: "center",
+            alignItems: "flex-start",
             width: "100%",
             justifyContent: "space-between",
             flexWrap: "nowrap",
@@ -419,18 +421,31 @@ export const POSLeftPanel: React.FC<POSLeftPanelProps> = ({
 
           {/* Category Buttons including ALL service categories */}
           <div
+            className={styles.thinScrollbar}
             style={{
               display: "flex",
               gap: "6px",
-              flexWrap: "wrap",
-              justifyContent: "flex-end",
+              flexWrap: "nowrap",
+              overflowX: "auto",
+              alignItems: "center",
               flexGrow: 1,
+              minWidth: 0,
+              paddingBottom: "4px",
+              marginBottom: "-4px",
+            }}
+            onWheel={(e) => {
+              const container = e.currentTarget;
+              if (e.deltaY !== 0 && container.scrollWidth > container.clientWidth) {
+                container.scrollLeft += e.deltaY;
+              }
             }}
           >
             <button
               type="button"
               onClick={() => setSelectedCategory("All")}
               style={{
+                marginLeft: "auto",
+                flexShrink: 0,
                 padding: "0 16px",
                 height: "36px",
                 fontSize: "12.5px",
@@ -462,6 +477,7 @@ export const POSLeftPanel: React.FC<POSLeftPanelProps> = ({
                   type="button"
                   onClick={() => setSelectedCategory(filterValue)}
                   style={{
+                    flexShrink: 0,
                     padding: "0 16px",
                     height: "36px",
                     fontSize: "12.5px",
@@ -487,6 +503,7 @@ export const POSLeftPanel: React.FC<POSLeftPanelProps> = ({
               type="button"
               onClick={() => setSelectedCategory("Product")}
               style={{
+                flexShrink: 0,
                 padding: "0 16px",
                 height: "36px",
                 fontSize: "12.5px",
@@ -517,6 +534,7 @@ export const POSLeftPanel: React.FC<POSLeftPanelProps> = ({
               type="button"
               onClick={() => setSelectedCategory("Package")}
               style={{
+                flexShrink: 0,
                 padding: "0 16px",
                 height: "36px",
                 fontSize: "12.5px",
@@ -624,7 +642,7 @@ export const POSLeftPanel: React.FC<POSLeftPanelProps> = ({
               <div
                 style={{
                   display: "grid",
-                  gridTemplateColumns: "repeat(auto-fill, minmax(180px, 1fr))",
+                  gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
                   gap: "12px",
                 }}
               >
@@ -836,7 +854,7 @@ export const POSLeftPanel: React.FC<POSLeftPanelProps> = ({
               <div
                 style={{
                   display: "grid",
-                  gridTemplateColumns: "repeat(auto-fill, minmax(180px, 1fr))",
+                  gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
                   gap: "12px",
                 }}
               >
@@ -1035,7 +1053,7 @@ export const POSLeftPanel: React.FC<POSLeftPanelProps> = ({
               <div
                 style={{
                   display: "grid",
-                  gridTemplateColumns: "repeat(auto-fill, minmax(180px, 1fr))",
+                  gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
                   gap: "12px",
                 }}
               >

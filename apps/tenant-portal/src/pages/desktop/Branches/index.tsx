@@ -50,13 +50,20 @@ export default function Branches() {
 
       {/* Header List */}
       <div className={styles.brandDividerHeader}>
-        <h2 className={styles.brandDividerTitle}>Danh sách chi nhánh</h2>
+        <h2 className={styles.brandDividerTitle}>
+          Danh sách chi nhánh{" "}
+          {!loading && (
+            <span className={styles.brandDividerCount}>
+              ({branches.length})
+            </span>
+          )}
+        </h2>
         <button
           className="btn btn-primary"
           onClick={handleOpenCreateModal}
-          style={{ height: "38px" }}
+          style={{ height: "34px", fontSize: "13px" }}
         >
-          <Plus size={18} /> Thêm chi nhánh
+          <Plus size={16} /> Thêm chi nhánh
         </button>
       </div>
 

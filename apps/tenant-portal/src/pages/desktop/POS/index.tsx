@@ -1036,7 +1036,8 @@ export default function POS() {
         className="animate-fade-in"
         style={{
           display: "grid",
-          gridTemplateColumns: "7fr 5fr",
+          // Chia đôi 5-5; minmax(0, ...) để nội dung dài không đẩy lệch cột
+          gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)",
           gap: "24px",
           height: "calc(100vh - 120px)",
           overflow: "hidden",

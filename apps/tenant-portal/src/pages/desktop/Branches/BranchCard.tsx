@@ -8,6 +8,7 @@ import {
   RotateCcw,
   Edit2,
   Trash2,
+  Clock,
 } from "lucide-react";
 
 import { Branch, TenantInfo } from "./types";
@@ -151,7 +152,7 @@ export default function BranchCard({
               className={styles["branch-logo-image"]}
             />
           ) : (
-            <Building2 size={24} style={{ color: "var(--color-primary)" }} />
+            <Building2 size={20} style={{ color: "var(--color-primary)" }} />
           )}
           <div className={styles["logo-upload-overlay"]}>
             <Camera size={14} />
@@ -205,9 +206,18 @@ export default function BranchCard({
           {/* Contact Info */}
           <div className={styles.branchContactList}>
             <div className={styles.branchContactItem}>
-              <MapPin size={15} style={{ flexShrink: 0, marginTop: "2px" }} />
-              <span className={styles.branchContactText}>
+              <MapPin size={14} style={{ flexShrink: 0, marginTop: "2px" }} />
+              <span
+                className={styles.branchContactText}
+                title={branch.address || undefined}
+              >
                 {branch.address || "Chưa thiết lập địa chỉ"}
+              </span>
+            </div>
+            <div className={styles.branchContactItem}>
+              <Clock size={14} style={{ flexShrink: 0, marginTop: "2px" }} />
+              <span className={styles.branchContactText}>
+                {branch.openTime || "08:30"} – {branch.closeTime || "20:30"}
               </span>
             </div>
             {finalHotline && (
@@ -232,7 +242,7 @@ export default function BranchCard({
               </div>
             )}
             <div className={styles.branchContactItem}>
-              <Phone size={15} style={{ flexShrink: 0 }} />
+              <Phone size={14} style={{ flexShrink: 0, marginTop: "2px" }} />
               <span className={styles.branchContactText}>
                 {finalPhone || "Chưa thiết lập điện thoại"}
                 {isPhoneInherited && (
@@ -246,7 +256,7 @@ export default function BranchCard({
               </span>
             </div>
             <div className={styles.branchContactItem}>
-              <Mail size={15} style={{ flexShrink: 0 }} />
+              <Mail size={14} style={{ flexShrink: 0, marginTop: "2px" }} />
               <span className={styles.branchContactText}>
                 {finalEmail || "Chưa thiết lập email"}
                 {isEmailInherited && (
@@ -260,7 +270,10 @@ export default function BranchCard({
               </span>
             </div>
           </div>
+        </div>
 
+        {/* Mạng xã hội + hành động */}
+        <div className={styles.branchFooterRow}>
           {/* Social Media public Links */}
           {(finalWebsiteUrl ||
             finalFanpageUrl ||
@@ -361,26 +374,24 @@ export default function BranchCard({
               )}
             </div>
           )}
-        </div>
-
-        {/* Actions */}
-        <div className={styles.branchActionsRow}>
-          <button
-            type="button"
-            className="btn btn-secondary"
-            style={{ padding: "6px 12px", fontSize: "12px", height: "30px" }}
-            onClick={() => onEdit(branch)}
-          >
-            <Edit2 size={13} /> Sửa
-          </button>
-          <button
-            type="button"
-            className="btn btn-danger"
-            style={{ padding: "6px 12px", fontSize: "12px", height: "30px" }}
-            onClick={() => onDelete(branch.id)}
-          >
-            <Trash2 size={13} /> Xóa
-          </button>
+          <div className={styles.branchActionsRow}>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              style={{ padding: "4px 10px", fontSize: "12px", height: "28px" }}
+              onClick={() => onEdit(branch)}
+            >
+              <Edit2 size={13} /> Sửa
+            </button>
+            <button
+              type="button"
+              className="btn btn-danger"
+              style={{ padding: "4px 10px", fontSize: "12px", height: "28px" }}
+              onClick={() => onDelete(branch.id)}
+            >
+              <Trash2 size={13} /> Xóa
+            </button>
+          </div>
         </div>
       </div>
     </div>
