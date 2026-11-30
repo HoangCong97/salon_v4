@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from "react";
 import { useAuthStore } from "../../store/useAuthStore";
 import { api } from "../../utils/apiClient";
+import { useBranchHours } from "../../hooks/useBranchHours";
 import {
   Loader2,
   CalendarDays,
@@ -19,16 +20,37 @@ interface LocalShift {
   isOff: boolean;
 }
 
+interface TodayAttendance {
+  checkInAt: string | null;
+  checkOutAt: string | null;
+  lateMinutes: number;
+  earlyLeaveMinutes: number;
+  overTimeMinutes: number;
+}
+
+const formatClock = (iso: string | null) =>
+  iso
+    ? new Date(iso).toLocaleTimeString("vi-VN", {
+        hour: "2-digit",
+        minute: "2-digit",
+        timeZone: "Asia/Ho_Chi_Minh",
+      })
+    : "";
+
 export default function ShiftTasks() {
   const { user, currentTenantId, currentBranchId } = useAuthStore();
+  const { openTime, closeTime } = useBranchHours();
 
   // Shift States
   const [weeklyShifts, setWeeklyShifts] = useState<LocalShift[]>([]);
   const [dailyTurns, setDailyTurns] = useState<any[]>([]);
   const [turnsLoading, setTurnsLoading] = useState(false);
   const [loading, setLoading] = useState(true);
-  const [checkedIn, setCheckedIn] = useState(false);
-  const [checkInTime, setCheckInTime] = useState<string | null>(null);
+  // Chấm công hôm nay lưu ở server (employee_attendances)
+  const [attendance, setAttendance] = useState<TodayAttendance | null>(null);
+  const [checking, setChecking] = useState(false);
+  const checkedIn = !!attendance?.checkInAt && !attendance.checkOutAt;
+  const checkedOut = !!attendance?.checkOutAt;
 
   // Get current week Monday and Sunday
   const getWeekDates = () => {
@@ -89,6 +111,20 @@ export default function ShiftTasks() {
     fetchShifts();
   }, [currentTenantId, user?.id]);
 
+  // Trạng thái chấm công hôm nay tại chi nhánh đang chọn
+  useEffect(() => {
+    if (!currentTenantId || !currentBranchId) return;
+    setAttendance(null);
+    api
+      .get(
+        `/tenants/${currentTenantId}/attendance/today?branchId=${currentBranchId}`,
+      )
+      .then((data: { attendance: TodayAttendance | null }) =>
+        setAttendance(data.attendance),
+      )
+      .catch((err) => console.error("Lỗi khi tải chấm công hôm nay", err));
+  }, [currentTenantId, currentBranchId]);
+
   // Fetch daily turns with 5-second polling
   useEffect(() => {
     let active = true;
@@ -121,8 +157,18 @@ export default function ShiftTasks() {
     };
   }, [currentTenantId, currentBranchId]);
 
+  // Ngày chưa xếp ca: mặc định làm cả ngày theo giờ mở/đóng cửa chi nhánh
+  const getDayShift = (dateStr: string): LocalShift =>
+    weeklyShifts.find((s) => s.workDate === dateStr) ?? {
+      workDate: dateStr,
+      shiftName: "Cả Ngày",
+      startTime: openTime,
+      endTime: closeTime,
+      isOff: false,
+    };
+
   // Find shift for today
-  const todayShift = weeklyShifts.find((s) => s.workDate === todayStr);
+  const todayShift = getDayShift(todayStr);
 
   const getShiftDisplay = (shift?: LocalShift) => {
     if (!shift) return "Chưa xếp ca";
@@ -159,31 +205,27 @@ export default function ShiftTasks() {
     };
   };
 
-  const handleCheckInToggle = () => {
-    if (todayShift?.isOff) {
+  const handleCheckInToggle = async () => {
+    if (checking || checkedOut || !currentTenantId || !currentBranchId) return;
+    if (todayShift.isOff) {
       alert("Hôm nay là lịch nghỉ của bạn. Không cần chấm công!");
       return;
     }
-    if (!todayShift) {
-      alert("Hôm nay bạn chưa được xếp ca làm việc. Vui lòng liên hệ quản lý.");
+    if (checkedIn && !confirm("Bạn muốn Check-out kết thúc ca làm việc?")) {
       return;
     }
 
-    if (!checkedIn) {
-      setCheckedIn(true);
-      const now = new Date();
-      setCheckInTime(
-        now.toLocaleTimeString("vi-VN", {
-          hour: "2-digit",
-          minute: "2-digit",
-          hour12: true,
-        }),
+    setChecking(true);
+    try {
+      const data = await api.post(
+        `/tenants/${currentTenantId}/attendance/${checkedIn ? "check-out" : "check-in"}`,
+        { branchId: currentBranchId },
       );
-    } else {
-      if (confirm("Bạn muốn Check-out kết thúc ca làm việc?")) {
-        setCheckedIn(false);
-        setCheckInTime(null);
-      }
+      setAttendance(data);
+    } catch (err: any) {
+      alert(err?.message || "Chấm công thất bại");
+    } finally {
+      setChecking(false);
     }
   };
 
@@ -252,15 +294,18 @@ export default function ShiftTasks() {
               width: "100px",
               height: "100px",
               borderRadius: "50%",
-              background: checkedIn
-                ? "var(--color-success)"
-                : "var(--color-primary)",
+              background: checkedOut
+                ? "var(--text-muted)"
+                : checkedIn
+                  ? "var(--color-success)"
+                  : "var(--color-primary)",
               color: "white",
               display: "flex",
               flexDirection: "column",
               alignItems: "center",
               justifyContent: "center",
-              cursor: "pointer",
+              cursor: checkedOut ? "default" : "pointer",
+              opacity: checking ? 0.6 : 1,
               boxShadow: checkedIn
                 ? "0 0 20px var(--color-success-light)"
                 : "0 0 20px var(--border-focus)",
@@ -269,7 +314,15 @@ export default function ShiftTasks() {
             }}
           >
             <span style={{ fontSize: "16px" }}>
-              {checkedIn ? "CHECK OUT" : "CHECK IN"}
+              {checking ? (
+                <Loader2 className="animate-spin" size={22} />
+              ) : checkedOut ? (
+                "ĐÃ XONG"
+              ) : checkedIn ? (
+                "CHECK OUT"
+              ) : (
+                "CHECK IN"
+              )}
             </span>
           </div>
 
@@ -281,27 +334,55 @@ export default function ShiftTasks() {
               </span>
             </h4>
 
-            {checkedIn ? (
-              <p
+            {attendance?.checkInAt ? (
+              <div
                 style={{
                   color: "var(--color-success)",
                   fontSize: "13px",
                   fontWeight: "600",
                   display: "flex",
+                  flexDirection: "column",
                   alignItems: "center",
                   gap: "4px",
-                  justifyContent: "center",
                 }}
               >
-                <CheckCircle size={14} /> Đã Check-in lúc: {checkInTime}
-              </p>
+                <span
+                  style={{ display: "flex", alignItems: "center", gap: "4px" }}
+                >
+                  <CheckCircle size={14} /> Check-in:{" "}
+                  {formatClock(attendance.checkInAt)}
+                  {attendance.lateMinutes > 0 && (
+                    <span style={{ color: "var(--color-warning)" }}>
+                      (muộn {attendance.lateMinutes} phút)
+                    </span>
+                  )}
+                </span>
+                {attendance.checkOutAt && (
+                  <span
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      gap: "4px",
+                    }}
+                  >
+                    <CheckCircle size={14} /> Check-out:{" "}
+                    {formatClock(attendance.checkOutAt)}
+                    {attendance.earlyLeaveMinutes > 0 && (
+                      <span style={{ color: "hsl(24, 95%, 45%)" }}>
+                        (về sớm {attendance.earlyLeaveMinutes} phút)
+                      </span>
+                    )}
+                    {attendance.overTimeMinutes > 0 && (
+                      <span>(tăng ca {attendance.overTimeMinutes} phút)</span>
+                    )}
+                  </span>
+                )}
+              </div>
             ) : (
               <p style={{ color: "var(--text-secondary)", fontSize: "12px" }}>
-                {todayShift?.isOff
+                {todayShift.isOff
                   ? "Hôm nay bạn được nghỉ lễ/tuần."
-                  : todayShift
-                    ? "Nhấn vào nút tròn phía trên để chấm công vào ca."
-                    : "Chưa được gán lịch trực hôm nay."}
+                  : "Nhấn vào nút tròn phía trên để chấm công vào ca."}
               </p>
             )}
           </div>
@@ -349,7 +430,7 @@ export default function ShiftTasks() {
             {weekDatesList.map((date, idx) => {
               const dateStr = formatDateStr(date);
               const isToday = dateStr === todayStr;
-              const dayShift = weeklyShifts.find((s) => s.workDate === dateStr);
+              const dayShift = getDayShift(dateStr);
               const badgeStyle = getShiftBadgeStyle(dayShift);
 
               return (
@@ -413,11 +494,7 @@ export default function ShiftTasks() {
                       ...badgeStyle,
                     }}
                   >
-                    {dayShift
-                      ? dayShift.isOff
-                        ? "NGHỈ"
-                        : dayShift.shiftName
-                      : "CHƯA XẾP"}
+                    {dayShift.isOff ? "NGHỈ" : dayShift.shiftName}
                   </span>
                 </div>
               );

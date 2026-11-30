@@ -104,14 +104,38 @@ export const AttendanceGrid: React.FC<AttendanceGridProps> = ({
                       if (item.type === "attendance") {
                         const att = item.data;
                         const isAbsent = att.workStatus === "ABSENT";
-                        const isLate = att.workStatus === "LATE";
-                        const isEarlyOut = att.workStatus === "EARLY_OUT";
+                        const isEarlyOut =
+                          att.lateMinutes === 0 && att.earlyLeaveMinutes > 0;
+                        const isOverTimeOnly =
+                          att.workStatus === "PRESENT" &&
+                          att.lateMinutes === 0 &&
+                          att.earlyLeaveMinutes === 0;
+                        // Một ngày có thể vừa muộn, vừa về sớm/tăng ca → ghép nhãn
+                        const minuteLabel = [
+                          att.lateMinutes > 0 && `Muộn ${att.lateMinutes}'`,
+                          att.earlyLeaveMinutes > 0 &&
+                            `Sớm ${att.earlyLeaveMinutes}'`,
+                          att.overTimeMinutes > 0 &&
+                            `TC ${att.overTimeMinutes}'`,
+                        ]
+                          .filter(Boolean)
+                          .join(" · ");
+                        const minuteTitle = [
+                          att.lateMinutes > 0 &&
+                            `Đi muộn ${att.lateMinutes} phút`,
+                          att.earlyLeaveMinutes > 0 &&
+                            `Về sớm ${att.earlyLeaveMinutes} phút`,
+                          att.overTimeMinutes > 0 &&
+                            `Tăng ca ${att.overTimeMinutes} phút`,
+                        ]
+                          .filter(Boolean)
+                          .join(", ");
 
                         let colorStyle = {
                           bg: "var(--color-warning-light)",
                           text: "var(--color-warning)",
                           border: "var(--color-warning)",
-                          label: `Muộn ${att.lateMinutes}'`,
+                          label: minuteLabel,
                         };
                         if (isAbsent) {
                           colorStyle = {
@@ -120,12 +144,19 @@ export const AttendanceGrid: React.FC<AttendanceGridProps> = ({
                             border: "var(--color-danger)",
                             label: "Vắng",
                           };
+                        } else if (isOverTimeOnly) {
+                          colorStyle = {
+                            bg: "var(--color-success-light)",
+                            text: "var(--color-success)",
+                            border: "var(--color-success)",
+                            label: minuteLabel,
+                          };
                         } else if (isEarlyOut) {
                           colorStyle = {
                             bg: "hsl(24, 95%, 95%)",
                             text: "hsl(24, 95%, 45%)",
                             border: "hsl(24, 95%, 45%)",
-                            label: `Về sớm ${att.lateMinutes}'`,
+                            label: minuteLabel,
                           };
                         } else if (att.workStatus === "LEAVE") {
                           colorStyle = {
@@ -147,7 +178,7 @@ export const AttendanceGrid: React.FC<AttendanceGridProps> = ({
                           <div
                             key={`att-${att.id}`}
                             onClick={(e) => onEditAnomaly(att, e)}
-                            title={`${att.staff.name}: ${isAbsent ? "Vắng mặt" : isEarlyOut ? `Về sớm ${att.lateMinutes} phút` : isLate ? `Đi muộn ${att.lateMinutes} phút` : att.workStatus}${att.note ? ` (${att.note})` : ""}`}
+                            title={`${att.staff.name}: ${isAbsent ? "Vắng mặt" : minuteTitle || colorStyle.label}${att.note ? ` (${att.note})` : ""}`}
                             className={styles.cellBadge}
                             style={{
                               backgroundColor: colorStyle.bg,

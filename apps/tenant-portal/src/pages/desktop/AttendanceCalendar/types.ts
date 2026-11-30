@@ -12,8 +12,14 @@ export interface AttendanceAnomaly {
   workDate: string; // ISO string
   workStatus: string; // ABSENT, LATE, etc.
   lateMinutes: number;
+  earlyLeaveMinutes: number;
+  overTimeMinutes: number;
+  checkInAt: string | null; // ISO
+  checkOutAt: string | null; // ISO
   note: string | null;
   staff: Staff;
+  branchName: string;
+  brandName: string;
 }
 
 export interface CashAdvance {
@@ -39,6 +45,7 @@ export const TYPE_OPTIONS = [
   },
   { value: "LATE", label: "Đi muộn", color: "var(--color-warning)" },
   { value: "EARLY_OUT", label: "Về sớm", color: "hsl(24, 95%, 50%)" },
+  { value: "OVERTIME", label: "Tăng ca", color: "var(--color-success)" },
   {
     value: "LEAVE",
     label: "Nghỉ phép (Có phép)",

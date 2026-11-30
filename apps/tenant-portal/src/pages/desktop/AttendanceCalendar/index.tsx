@@ -5,6 +5,7 @@ import { AttendanceHeader } from "./components/AttendanceHeader";
 import { AttendanceLegend } from "./components/AttendanceLegend";
 import { AttendanceGrid } from "./components/AttendanceGrid";
 import { AttendanceModal } from "./components/AttendanceModal";
+import { AttendanceDetailTable } from "./components/AttendanceDetailTable";
 
 import { useAttendance } from "./useAttendance";
 
@@ -46,6 +47,7 @@ export default function AttendanceCalendar() {
     loading,
     error,
     calendarCells,
+    filteredAttendances,
     formatDateString,
     handlePrevMonth,
     handleNextMonth,
@@ -106,16 +108,23 @@ export default function AttendanceCalendar() {
           <p className={styles.errorText}>{error}</p>
         </div>
       ) : (
-        <AttendanceGrid
-          calendarCells={calendarCells}
-          getCellItems={getCellItems}
-          canManage={canManage}
-          onCellClick={handleCellClick}
-          onEditAnomaly={handleEditAnomaly}
-          onEditAdvance={handleEditAdvance}
-          formatDateString={formatDateString}
-          formatAdvanceAmount={formatAdvanceAmount}
-        />
+        <>
+          <AttendanceGrid
+            calendarCells={calendarCells}
+            getCellItems={getCellItems}
+            canManage={canManage}
+            onCellClick={handleCellClick}
+            onEditAnomaly={handleEditAnomaly}
+            onEditAdvance={handleEditAdvance}
+            formatDateString={formatDateString}
+            formatAdvanceAmount={formatAdvanceAmount}
+          />
+          <AttendanceDetailTable
+            attendances={filteredAttendances}
+            year={year}
+            month={month}
+          />
+        </>
       )}
 
       {/* Modal Dialog */}

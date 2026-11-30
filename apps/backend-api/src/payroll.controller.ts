@@ -607,18 +607,41 @@ export class PayrollController {
   }
 
   // 9. GET ATTENDANCE ANOMALIES
+  // Chỉ trả bản ghi bất thường: vắng/nghỉ, đến muộn, về sớm, tăng ca — đủ giờ thì bỏ qua.
   @Get("attendances")
   async getAttendances(
     @Param("tenantId") tenantId: string,
     @Query("branchId") branchId?: string,
+    @Query("month") month?: string, // yyyy-MM (tùy chọn)
   ) {
     try {
+      let workDateFilter: { gte: Date; lt: Date } | undefined;
+      if (month) {
+        if (!/^\d{4}-\d{2}$/.test(month)) {
+          throw new HttpException(
+            "Tháng không hợp lệ (yyyy-MM)",
+            HttpStatus.BAD_REQUEST,
+          );
+        }
+        const [y, m] = month.split("-").map(Number);
+        workDateFilter = {
+          gte: new Date(Date.UTC(y, m - 1, 1)),
+          lt: new Date(Date.UTC(y, m, 1)),
+        };
+      }
+
       const attendances = await prisma.employeeAttendance.findMany({
         where: {
           tenantId,
           branchId: branchId || undefined,
-          workStatus: { not: "PRESENT" },
+          workDate: workDateFilter,
           deletedAt: null,
+          OR: [
+            { workStatus: { not: "PRESENT" } },
+            { lateMinutes: { gt: 0 } },
+            { earlyLeaveMinutes: { gt: 0 } },
+            { overTimeMinutes: { gt: 0 } },
+          ],
         },
         include: {
           staff: {
@@ -630,6 +653,8 @@ export class PayrollController {
               avatar: true,
             },
           },
+          branch: { select: { name: true, brandName: true } },
+          tenant: { select: { name: true, brandName: true } },
         },
         orderBy: {
           workDate: "desc",
@@ -646,11 +671,16 @@ export class PayrollController {
         checkOutAt: a.checkOutAt ? a.checkOutAt.toISOString() : null,
         workStatus: a.workStatus,
         lateMinutes: a.lateMinutes,
+        earlyLeaveMinutes: a.earlyLeaveMinutes,
         overTimeMinutes: a.overTimeMinutes,
         note: a.note,
         staff: a.staff,
+        branchName: a.branch.name,
+        brandName:
+          a.branch.brandName || a.tenant.brandName || a.tenant.name || "",
       }));
     } catch (error) {
+      if (error instanceof HttpException) throw error;
       throw new HttpException(
         `Failed to fetch attendances: ${(error as any).message}`,
         HttpStatus.INTERNAL_SERVER_ERROR,
@@ -670,12 +700,21 @@ export class PayrollController {
       workDate: string; // YYYY-MM-DD
       workStatus: string; // ABSENT, LATE, HALFDAY, etc.
       lateMinutes?: number;
+      earlyLeaveMinutes?: number;
       note?: string;
     },
   ) {
     try {
-      const { id, branchId, staffId, workDate, workStatus, lateMinutes, note } =
-        body;
+      const {
+        id,
+        branchId,
+        staffId,
+        workDate,
+        workStatus,
+        lateMinutes,
+        earlyLeaveMinutes,
+        note,
+      } = body;
       if (!branchId || !staffId || !workDate || !workStatus) {
         throw new HttpException(
           "Missing required fields",
@@ -690,11 +729,24 @@ export class PayrollController {
       // Check if anomaly already exists for staff/date
       let attendance;
       if (id) {
+        const owned = await prisma.employeeAttendance.findFirst({
+          where: { id, tenantId, deletedAt: null },
+          select: { id: true },
+        });
+        if (!owned) {
+          throw new HttpException(
+            "Không tìm thấy bản ghi chấm công",
+            HttpStatus.NOT_FOUND,
+          );
+        }
         attendance = await prisma.employeeAttendance.update({
           where: { id },
           data: {
             workStatus,
-            lateMinutes: lateMinutes || 0,
+            ...(lateMinutes !== undefined ? { lateMinutes } : {}),
+            ...(earlyLeaveMinutes !== undefined
+              ? { earlyLeaveMinutes }
+              : {}),
             note: note || null,
             updatedAt: new Date(),
           },
@@ -726,7 +778,10 @@ export class PayrollController {
             where: { id: existing.id },
             data: {
               workStatus,
-              lateMinutes: lateMinutes || 0,
+              ...(lateMinutes !== undefined ? { lateMinutes } : {}),
+              ...(earlyLeaveMinutes !== undefined
+                ? { earlyLeaveMinutes }
+                : {}),
               note: note || null,
               updatedAt: new Date(),
             },
@@ -751,6 +806,7 @@ export class PayrollController {
               workDate: dateObj,
               workStatus,
               lateMinutes: lateMinutes || 0,
+              earlyLeaveMinutes: earlyLeaveMinutes || 0,
               note: note || null,
             },
             include: {

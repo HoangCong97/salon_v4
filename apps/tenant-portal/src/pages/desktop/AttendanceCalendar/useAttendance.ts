@@ -58,6 +58,7 @@ export function useAttendance() {
 
   const year = currentDate.getFullYear();
   const month = currentDate.getMonth();
+  const monthKey = `${year}-${String(month + 1).padStart(2, "0")}`;
 
   // Queries
   const { data: staffData } = useQuery<Staff[]>({
@@ -67,13 +68,13 @@ export function useAttendance() {
   });
 
   const { data: attData } = useQuery<AttendanceAnomaly[]>({
-    queryKey: queryKeys.payrolls.attendances(
-      currentTenantId!,
-      currentBranchId!,
-    ),
+    queryKey: [
+      ...queryKeys.payrolls.attendances(currentTenantId!, currentBranchId!),
+      monthKey,
+    ],
     queryFn: () =>
       api.get(
-        `/tenants/${currentTenantId}/payrolls/attendances?branchId=${currentBranchId}`,
+        `/tenants/${currentTenantId}/payrolls/attendances?branchId=${currentBranchId}&month=${monthKey}`,
       ),
     enabled: !!currentTenantId && !!currentBranchId,
   });
@@ -139,11 +140,13 @@ export function useAttendance() {
       if (!selectedStaffIds.includes(att.staffId)) {
         return false;
       }
-      // Type filter
-      if (!selectedTypes.includes(att.workStatus)) {
-        return false;
-      }
-      return true;
+      // Type filter: theo trạng thái, hoặc theo từng loại số phút (một ngày có thể vừa muộn vừa tăng ca)
+      return (
+        selectedTypes.includes(att.workStatus) ||
+        (att.lateMinutes > 0 && selectedTypes.includes("LATE")) ||
+        (att.earlyLeaveMinutes > 0 && selectedTypes.includes("EARLY_OUT")) ||
+        (att.overTimeMinutes > 0 && selectedTypes.includes("OVERTIME"))
+      );
     });
   }, [attendances, selectedStaffIds, selectedTypes]);
 
@@ -275,7 +278,11 @@ export function useAttendance() {
     setActiveDialogTab("attendance");
     setFormStaffId(anomaly.staffId);
     setFormWorkStatus(anomaly.workStatus);
-    setFormLateMinutes(anomaly.lateMinutes);
+    setFormLateMinutes(
+      anomaly.workStatus === "EARLY_OUT"
+        ? anomaly.earlyLeaveMinutes
+        : anomaly.lateMinutes,
+    );
     setFormNote(anomaly.note || "");
     setIsModalOpen(true);
   };
@@ -308,10 +315,12 @@ export function useAttendance() {
           staffId: formStaffId,
           workDate: selectedDateStr,
           workStatus: formWorkStatus,
-          lateMinutes:
-            formWorkStatus === "LATE" || formWorkStatus === "EARLY_OUT"
-              ? formLateMinutes
-              : 0,
+          // Chỉ gửi số phút của loại đang sửa, giữ nguyên số phút còn lại (vd. bản ghi check-in)
+          ...(formWorkStatus === "LATE"
+            ? { lateMinutes: formLateMinutes }
+            : formWorkStatus === "EARLY_OUT"
+              ? { earlyLeaveMinutes: formLateMinutes }
+              : { lateMinutes: 0, earlyLeaveMinutes: 0 }),
           note: formNote,
         };
 

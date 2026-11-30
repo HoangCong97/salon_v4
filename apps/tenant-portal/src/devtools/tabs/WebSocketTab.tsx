@@ -14,6 +14,7 @@ const KNOWN_EVENTS = [
   "roles.updated",
   "services.updated",
   "shifts.updated",
+  "attendance.updated",
   "staff.updated",
 ];
 

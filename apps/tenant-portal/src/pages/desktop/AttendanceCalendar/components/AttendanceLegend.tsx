@@ -30,6 +30,13 @@ export const AttendanceLegend: React.FC = () => {
       <div className={styles.legendItem}>
         <span
           className={styles.legendDot}
+          style={{ backgroundColor: "var(--color-success)" }}
+        />
+        <span>Tăng ca</span>
+      </div>
+      <div className={styles.legendItem}>
+        <span
+          className={styles.legendDot}
           style={{ backgroundColor: "var(--color-info)" }}
         />
         <span>Ứng tiền (Chờ duyệt)</span>

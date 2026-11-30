@@ -739,6 +739,7 @@ model EmployeeAttendance {
   checkOutAt      DateTime? @map("check_out_at") @db.Timestamptz
   workStatus      String    @default("PRESENT") @map("work_status") @db.VarChar(50)
   lateMinutes     Int       @default(0) @map("late_minutes")
+  earlyLeaveMinutes Int     @default(0) @map("early_leave_minutes")
   overTimeMinutes Int       @default(0) @map("over_time_minutes")
   note            String?
   createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz

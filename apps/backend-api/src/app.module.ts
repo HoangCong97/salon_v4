@@ -11,6 +11,7 @@ import { AuthController } from "./auth.controller";
 import { ServiceCategoryController } from "./service-category.controller";
 import { StaffController } from "./staff.controller";
 import { ShiftsController } from "./shifts.controller";
+import { AttendanceController } from "./attendance.controller";
 import { TurnsController } from "./turns.controller";
 import { InvoiceController } from "./invoice.controller";
 import { TenantSubscriptionController } from "./tenant-subscription.controller";
@@ -43,6 +44,7 @@ import { getJwtSecret } from "./security/auth";
     ServiceCategoryController,
     StaffController,
     ShiftsController,
+    AttendanceController,
     TurnsController,
     InvoiceController,
     TenantSubscriptionController,

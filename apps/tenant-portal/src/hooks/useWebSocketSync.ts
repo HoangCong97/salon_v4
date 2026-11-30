@@ -97,6 +97,17 @@ export const useWebSocketSync = () => {
         }
         break;
 
+      case "attendance.updated":
+        if (data?.branchId) {
+          queryClient.invalidateQueries({
+            queryKey: queryKeys.payrolls.attendances(
+              currentTenantId,
+              data.branchId,
+            ),
+          });
+        }
+        break;
+
       case "appointments.updated":
         const apptBranchId = data?.branchId || currentBranchId;
         if (apptBranchId) {
