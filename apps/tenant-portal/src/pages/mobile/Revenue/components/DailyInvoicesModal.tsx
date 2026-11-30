@@ -292,9 +292,10 @@ export const DailyInvoicesModal: React.FC<DailyInvoicesModalProps> = ({
                     <button
                       type="button"
                       onClick={() => setSelectedStaffId(null)}
-                      className="text-[11px] font-bold text-blue-600 hover:underline px-1 py-0.5 rounded shrink-0 border-0 bg-transparent cursor-pointer"
+                      className="inline-flex items-center gap-0.5 text-[11px] font-bold text-blue-600 hover:underline px-1 py-0.5 rounded shrink-0 border-0 bg-transparent cursor-pointer"
                     >
-                      Bỏ lọc ✕
+                      Bỏ lọc
+                      <X size={12} />
                     </button>
                   </div>
                 )}

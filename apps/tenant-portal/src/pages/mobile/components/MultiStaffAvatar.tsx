@@ -1,4 +1,5 @@
 import React from "react";
+import { Scissors } from "lucide-react";
 
 interface StaffAvatarItem {
   id?: string;
@@ -122,7 +123,7 @@ export default function MultiStaffAvatar({
             background: "#1f2937",
           }}
         >
-          💈
+          <Scissors size={size * 0.45} />
         </div>
       )}
 

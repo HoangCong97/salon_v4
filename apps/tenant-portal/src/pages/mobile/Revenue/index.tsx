@@ -1,4 +1,5 @@
 import React from "react";
+import { TriangleAlert } from "lucide-react";
 import { useMobileRevenue } from "./useMobileRevenue";
 import { RevenueCalendarPanel } from "./components/RevenueCalendarPanel";
 import { RevenueMonthlyChartPanel } from "./components/RevenueMonthlyChartPanel";
@@ -43,7 +44,7 @@ export default function MobileRevenuePage() {
       {/* Error Banner if any */}
       {error && (
         <div className="px-3 py-2 bg-rose-50 text-rose-700 border-b border-rose-200 text-xs flex items-center gap-1.5 flex-shrink-0">
-          <span>⚠️</span>
+          <TriangleAlert size={14} className="flex-shrink-0" />
           <span>{error}</span>
         </div>
       )}

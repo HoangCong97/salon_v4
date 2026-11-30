@@ -1,5 +1,5 @@
 import React, { useMemo } from "react";
-import { X } from "lucide-react";
+import { Check, X } from "lucide-react";
 import { Invoice, Staff } from "../../desktop/Invoices/types";
 import MultiStaffAvatar from "./MultiStaffAvatar";
 
@@ -643,6 +643,9 @@ export default function StaffDailyRevenueCard({
                           {isSelected && (
                             <span
                               style={{
+                                display: "inline-flex",
+                                alignItems: "center",
+                                gap: "2px",
                                 fontSize: "10px",
                                 color: "#2563eb",
                                 fontWeight: "600",
@@ -650,7 +653,8 @@ export default function StaffDailyRevenueCard({
                                 marginTop: "2px",
                               }}
                             >
-                              ✓ Đang lọc
+                              <Check size={10} strokeWidth={3} />
+                              Đang lọc
                             </span>
                           )}
                         </div>
