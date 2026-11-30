@@ -98,6 +98,9 @@ export const useWebSocketSync = () => {
         break;
 
       case "attendance.updated":
+        queryClient.invalidateQueries({
+          queryKey: queryKeys.attendance.all(currentTenantId),
+        });
         if (data?.branchId) {
           queryClient.invalidateQueries({
             queryKey: queryKeys.payrolls.attendances(

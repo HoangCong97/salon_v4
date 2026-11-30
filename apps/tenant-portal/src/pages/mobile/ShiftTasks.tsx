@@ -2,6 +2,9 @@ import React, { useState, useEffect } from "react";
 import { useAuthStore } from "../../store/useAuthStore";
 import { api } from "../../utils/apiClient";
 import { useBranchHours } from "../../hooks/useBranchHours";
+import { useQueryClient } from "@tanstack/react-query";
+import { queryKeys } from "../../utils/queryKeys";
+import MyAttendanceCalendar from "./components/MyAttendanceCalendar";
 import {
   Loader2,
   CalendarDays,
@@ -40,6 +43,7 @@ const formatClock = (iso: string | null) =>
 export default function ShiftTasks() {
   const { user, currentTenantId, currentBranchId } = useAuthStore();
   const { openTime, closeTime } = useBranchHours();
+  const queryClient = useQueryClient();
 
   // Shift States
   const [weeklyShifts, setWeeklyShifts] = useState<LocalShift[]>([]);
@@ -222,6 +226,9 @@ export default function ShiftTasks() {
         { branchId: currentBranchId },
       );
       setAttendance(data);
+      queryClient.invalidateQueries({
+        queryKey: queryKeys.attendance.all(currentTenantId),
+      });
     } catch (err: any) {
       alert(err?.message || "Chấm công thất bại");
     } finally {
@@ -388,6 +395,9 @@ export default function ShiftTasks() {
           </div>
         </div>
       )}
+
+      {/* Lịch sử chấm công trong tháng */}
+      <MyAttendanceCalendar />
 
       {/* Week shifts schedule calendar list */}
       <div

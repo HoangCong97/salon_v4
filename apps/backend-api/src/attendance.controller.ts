@@ -60,11 +60,8 @@ function serialize(a: {
 export class AttendanceController {
   constructor(private readonly notificationGateway: NotificationGateway) {}
 
-  /**
-   * Ca trực hôm nay của nhân viên tại chi nhánh: theo lịch trực nếu đã xếp,
-   * chưa xếp thì mặc định giờ mở/đóng cửa chi nhánh.
-   */
-  private async resolveToday(
+  /** Nhân viên đang đăng nhập + giờ mở/đóng cửa của chi nhánh họ thuộc về */
+  private async resolveStaffBranch(
     tenantId: string,
     branchId: string | undefined,
     req: AuthRequest,
@@ -92,6 +89,23 @@ export class AttendanceController {
         HttpStatus.FORBIDDEN,
       );
     }
+    return { staffId, branch };
+  }
+
+  /**
+   * Ca trực hôm nay của nhân viên tại chi nhánh: theo lịch trực nếu đã xếp,
+   * chưa xếp thì mặc định giờ mở/đóng cửa chi nhánh.
+   */
+  private async resolveToday(
+    tenantId: string,
+    branchId: string | undefined,
+    req: AuthRequest,
+  ) {
+    const { staffId, branch } = await this.resolveStaffBranch(
+      tenantId,
+      branchId,
+      req,
+    );
 
     const todayStr = vnTodayStr();
     const workDate = new Date(`${todayStr}T00:00:00.000Z`);
@@ -114,6 +128,78 @@ export class AttendanceController {
     };
 
     return { staffId, todayStr, workDate, todayShift, attendance };
+  }
+
+  // Lịch sử chấm công trong tháng của chính mình (mọi ngày, kể cả ngày đủ giờ)
+  @Get("me")
+  async getMyMonth(
+    @Param("tenantId") tenantId: string,
+    @Query("branchId") branchId: string,
+    @Query("month") month: string, // yyyy-MM
+    @Req() req: AuthRequest,
+  ) {
+    try {
+      if (!month || !/^\d{4}-\d{2}$/.test(month)) {
+        throw new HttpException(
+          "Tháng không hợp lệ (yyyy-MM)",
+          HttpStatus.BAD_REQUEST,
+        );
+      }
+      const { staffId, branch } = await this.resolveStaffBranch(
+        tenantId,
+        branchId,
+        req,
+      );
+
+      const [y, m] = month.split("-").map(Number);
+      const start = new Date(Date.UTC(y, m - 1, 1));
+      const end = new Date(Date.UTC(y, m, 1));
+      const where = {
+        tenantId,
+        branchId,
+        staffId,
+        workDate: { gte: start, lt: end },
+        deletedAt: null,
+      };
+      const [shifts, attendances] = await Promise.all([
+        prisma.employeeShift.findMany({ where }),
+        prisma.employeeAttendance.findMany({ where }),
+      ]);
+      const dayKey = (d: Date) => d.toISOString().split("T")[0];
+      const shiftByDay = new Map(shifts.map((s) => [dayKey(s.workDate), s]));
+      const attByDay = new Map(
+        attendances.map((a) => [dayKey(a.workDate), a]),
+      );
+
+      const daysInMonth = new Date(Date.UTC(y, m, 0)).getUTCDate();
+      const days = [];
+      for (let d = 1; d <= daysInMonth; d++) {
+        const date = `${month}-${String(d).padStart(2, "0")}`;
+        const shift = shiftByDay.get(date);
+        const hasTimes =
+          !!shift && !shift.isOff && !!shift.startTime && !!shift.endTime;
+        const att = attByDay.get(date);
+        days.push({
+          date,
+          // Chưa xếp ca = cả ngày theo giờ mở/đóng cửa chi nhánh
+          shift: {
+            shiftName: hasTimes ? shift!.shiftName || "Ca trực" : "Cả Ngày",
+            startTime: hasTimes ? shift!.startTime! : branch.openTime,
+            endTime: hasTimes ? shift!.endTime! : branch.closeTime,
+            isOff: !!shift?.isOff,
+          },
+          attendance: att ? { ...serialize(att), note: att.note } : null,
+        });
+      }
+
+      return { month, today: vnTodayStr(), days };
+    } catch (error) {
+      if (error instanceof HttpException) throw error;
+      throw new HttpException(
+        `Lỗi tải lịch sử chấm công: ${(error as any).message}`,
+        HttpStatus.INTERNAL_SERVER_ERROR,
+      );
+    }
   }
 
   // Ca và trạng thái chấm công hôm nay của chính mình

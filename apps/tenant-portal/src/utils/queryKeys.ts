@@ -72,6 +72,11 @@ export const queryKeys = {
       ["invoices", tenantId, branchId] as const,
     list: (tenantId: string, branchId: string) =>
       ["invoices", tenantId, branchId, "list"] as const,
+    /** Danh sách phân trang theo bộ lọc (docs/api-list-convention.md) */
+    page: (tenantId: string, branchId: string, filters: object) =>
+      ["invoices", tenantId, branchId, "page", filters] as const,
+    summary: (tenantId: string, branchId: string, filters: object) =>
+      ["invoices", tenantId, branchId, "summary", filters] as const,
   },
 
   /** Ca trực (Shifts) */
@@ -109,6 +114,13 @@ export const queryKeys = {
       ["payrolls", tenantId, branchId, "attendances"] as const,
     advances: (tenantId: string, branchId: string) =>
       ["payrolls", tenantId, branchId, "advances"] as const,
+  },
+
+  /** Chấm công của chính nhân viên đang đăng nhập */
+  attendance: {
+    all: (tenantId: string) => ["attendance", tenantId] as const,
+    me: (tenantId: string, branchId: string, month: string) =>
+      ["attendance", tenantId, branchId, "me", month] as const,
   },
 
   /** Lịch hẹn (Appointments) */
