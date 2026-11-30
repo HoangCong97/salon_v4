@@ -15,7 +15,10 @@ import {
   Users,
   AlertCircle,
   ShoppingCart,
+  Pencil,
+  Save,
 } from "lucide-react";
+import { useLocation, useNavigate } from "react-router-dom";
 import { useAuthStore } from "../../../store/useAuthStore";
 import { api } from "../../../utils/apiClient";
 import { queryKeys } from "../../../utils/queryKeys";
@@ -67,7 +70,23 @@ interface CartItem {
   staffId: string;
   discount: number;
   timestamp: number;
+  /** Món nạp từ hóa đơn đang sửa: giữ nguyên giảm giá cũ (discount = giảm trên 1 đơn vị) */
+  fromInvoice?: boolean;
+  /** Tên thợ lưu trong hóa đơn, dùng khi thợ không có trong ca hôm nay */
+  staffName?: string;
 }
+
+/** Hóa đơn đang sửa + giỏ hàng bán dở được cất tạm để trả lại khi xong */
+interface EditingInvoice {
+  id: string;
+  createdAt?: string;
+  customerName?: string;
+  savedCart: CartItem[];
+  savedCustomerId: string;
+  savedDiscountPercent: number;
+}
+
+const lineDiscount = (c: CartItem) => (c.fromInvoice ? c.discount * c.quantity : 0);
 
 // Category color presets identical to Desktop POS
 const getServiceCategoryColor = (categoryName: string, colorName?: string) => {
@@ -346,6 +365,8 @@ function CatalogItemCard({
 export default function MobilePOS() {
   const { currentTenantId, currentBranchId, branches, user } = useAuthStore();
   const queryClient = useQueryClient();
+  const location = useLocation();
+  const navigate = useNavigate();
 
   const currentBranchName =
     branches.find((b) => b.id === currentBranchId)?.name || "Chi nhánh chính";
@@ -449,12 +470,17 @@ export default function MobilePOS() {
     return [];
   });
 
+  // Hóa đơn đang sửa (null = bán hàng bình thường)
+  const [editing, setEditing] = useState<EditingInvoice | null>(null);
+
   useEffect(() => {
+    // Khi sửa hóa đơn không ghi đè giỏ hàng bán dở đã lưu
+    if (editing) return;
     try {
       localStorage.setItem("pos_mobile_cart", JSON.stringify(cart));
       window.dispatchEvent(new Event("pos_cart_updated"));
     } catch {}
-  }, [cart]);
+  }, [cart, editing]);
 
   // Customer & Discount
   const [selectedCustomerId, setSelectedCustomerId] = useState<string>("c1");
@@ -462,6 +488,62 @@ export default function MobilePOS() {
 
   // Cart Expand/Collapse
   const [isCartExpanded, setIsCartExpanded] = useState<boolean>(false);
+
+  // Nhận hóa đơn cần sửa từ trang Hóa đơn (navigate("/pos", { state: { editInvoice } }))
+  const loadedEditIdRef = useRef<string | null>(null);
+  useEffect(() => {
+    const inv = (location.state as any)?.editInvoice;
+    if (!inv || loadedEditIdRef.current === inv.id) return;
+    loadedEditIdRef.current = inv.id;
+
+    const mapped: CartItem[] = (inv.items || []).map((item: any, idx: number) => {
+      const quantity = item.quantity || 1;
+      return {
+        cartId: `edit-${item.id || idx}-${Math.random().toString(36).substring(2, 7)}`,
+        itemId: item.itemId,
+        name: item.name || "Dịch vụ / Hàng hóa",
+        price: Number(item.price) || 0,
+        quantity,
+        itemType: item.itemType,
+        staffId: item.staffId || item.stylist?.id || "",
+        discount: Math.round(Number(item.discountAmount || 0) / quantity),
+        timestamp: Date.now() - idx,
+        fromInvoice: true,
+        staffName: item.stylist?.name,
+      };
+    });
+
+    // Đang sửa hóa đơn khác thì giữ giỏ bán dở đã cất từ trước
+    setEditing((prev) => ({
+      id: inv.id,
+      createdAt: inv.createdAt,
+      customerName: inv.customer?.name,
+      savedCart: prev ? prev.savedCart : cart,
+      savedCustomerId: prev ? prev.savedCustomerId : selectedCustomerId,
+      savedDiscountPercent: prev ? prev.savedDiscountPercent : discountPercent,
+    }));
+    setCart(mapped);
+    setSelectedCustomerId(inv.customerId || "c1");
+    setDiscountPercent(0);
+    setIsCartExpanded(true);
+    // Xóa state để tải lại trang không nạp lại hóa đơn
+    navigate(location.pathname, { replace: true, state: {} });
+  }, [location.state, location.pathname, navigate, cart, selectedCustomerId, discountPercent]);
+
+  const finishEditing = () => {
+    if (!editing) return;
+    setCart(editing.savedCart);
+    setSelectedCustomerId(editing.savedCustomerId);
+    setDiscountPercent(editing.savedDiscountPercent);
+    setEditing(null);
+    loadedEditIdRef.current = null;
+  };
+
+  const handleCancelEdit = () => {
+    if (!window.confirm("Hủy sửa hóa đơn? Các thay đổi chưa lưu sẽ mất.")) return;
+    finishEditing();
+    setIsCartExpanded(false);
+  };
 
   // Category & Search Filters in Panel 2 (Referenced from Desktop POS)
   const [selectedCategory, setSelectedCategory] = useState<string>("All");
@@ -616,14 +698,21 @@ export default function MobilePOS() {
     return cart.reduce((sum, item) => sum + item.quantity, 0);
   }, [cart]);
 
+  // Giảm giá cũ trên từng món của hóa đơn đang sửa (bán mới luôn = 0)
+  const itemDiscountTotal = useMemo(
+    () => cart.reduce((sum, item) => sum + lineDiscount(item), 0),
+    [cart],
+  );
+  const afterItemDiscount = Math.max(0, cartSubtotal - itemDiscountTotal);
+
   const billDiscount = useMemo(() => {
     if (discountPercent > 0) {
-      return Math.round((cartSubtotal * discountPercent) / 100);
+      return Math.round((afterItemDiscount * discountPercent) / 100);
     }
     return 0;
-  }, [cartSubtotal, discountPercent]);
+  }, [afterItemDiscount, discountPercent]);
 
-  const finalPayAmount = Math.max(0, cartSubtotal - billDiscount);
+  const finalPayAmount = Math.max(0, afterItemDiscount - billDiscount);
 
   // Filter Catalog Items for Panel 2 (Referenced from Desktop POS)
   const filteredCatalogItems = useMemo(() => {
@@ -766,6 +855,72 @@ export default function MobilePOS() {
       });
     } catch (e: any) {
       alert("Lỗi thanh toán: " + (e.message || "Không thể hoàn tất thanh toán"));
+    } finally {
+      setIsProcessingPayment(false);
+    }
+  };
+
+  // Lưu hóa đơn đang sửa: thay toàn bộ mặt hàng, giữ nguyên giờ tạo (giống desktop)
+  const handleSaveEdit = async () => {
+    if (!editing) return;
+    if (cart.length === 0) {
+      alert("Hóa đơn phải có ít nhất 1 mặt hàng.");
+      return;
+    }
+    if (!currentTenantId || !currentBranchId) {
+      alert("Thiếu thông tin chi nhánh!");
+      return;
+    }
+
+    setIsProcessingPayment(true);
+    try {
+      const items = cart.map((c) => {
+        const lineRemaining = c.price * c.quantity - lineDiscount(c);
+        const voucherDiscount =
+          afterItemDiscount > 0
+            ? Math.round(lineRemaining * (billDiscount / afterItemDiscount))
+            : 0;
+        return {
+          itemId: c.itemId,
+          itemType: c.itemType,
+          staffId: c.staffId || undefined,
+          price: c.price,
+          quantity: c.quantity,
+          discountAmount: lineDiscount(c) + voucherDiscount,
+        };
+      });
+
+      const updated = await api.put<any>(
+        `/tenants/${currentTenantId}/branches/${currentBranchId}/invoices/${editing.id}`,
+        { createdAt: editing.createdAt, items },
+      );
+
+      setReceiptData({
+        ...updated,
+        items: updated.items?.map((it: any) => {
+          const original = cart.find(
+            (c) => c.itemId === it.itemId && c.staffId === (it.staffId || ""),
+          );
+          const staffObj = staffList.find((s) => s.id === it.staffId);
+          return {
+            ...it,
+            name: original?.name || it.name || "Dịch vụ / Hàng hóa",
+            stylist: staffObj || (original?.staffName ? { name: original.staffName } : undefined),
+          };
+        }),
+      });
+      setShowReceipt(true);
+      finishEditing();
+      setIsCartExpanded(false);
+
+      queryClient.invalidateQueries({
+        queryKey: queryKeys.invoices.all(currentTenantId!, currentBranchId!),
+      });
+      queryClient.invalidateQueries({
+        queryKey: queryKeys.dashboard.all(currentTenantId!),
+      });
+    } catch (e: any) {
+      alert("Lỗi cập nhật hóa đơn: " + (e.message || "Không thể lưu hóa đơn"));
     } finally {
       setIsProcessingPayment(false);
     }
@@ -1164,6 +1319,48 @@ export default function MobilePOS() {
       {/* ========================================================================= */}
       {/* PHẦN 3: GIỎ HÀNG (Thu gọn vừa khít nội dung, có nút mở rộng xem & TT)       */}
       {/* ========================================================================= */}
+      {editing && (
+        <div
+          style={{
+            flexShrink: 0,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: "8px",
+            padding: "4px 12px",
+            background: "#fffbeb",
+            borderTop: "1px solid #fde68a",
+            color: "#92400e",
+            fontSize: "13px",
+            fontWeight: 700,
+            zIndex: 41,
+          }}
+        >
+          <span style={{ display: "flex", alignItems: "center", gap: "6px", minWidth: 0 }}>
+            <Pencil size={14} />
+            <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+              Đang sửa HĐ #{editing.id.substring(0, 6).toUpperCase()}
+            </span>
+          </span>
+          <button
+            onClick={handleCancelEdit}
+            style={{
+              minHeight: "36px",
+              padding: "0 12px",
+              border: "1px solid #fcd34d",
+              borderRadius: "8px",
+              background: "#ffffff",
+              color: "#92400e",
+              fontSize: "13px",
+              fontWeight: 700,
+              fontFamily: "inherit",
+              cursor: "pointer",
+            }}
+          >
+            Hủy sửa
+          </button>
+        </div>
+      )}
       <div
         style={{
           flexShrink: 0,
@@ -1291,8 +1488,10 @@ export default function MobilePOS() {
               }}
             >
               <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-                <span style={{ fontSize: "13.5px", fontWeight: "800", color: "#0f172a" }}>
-                  Giỏ hàng ({totalItemsCount} món)
+                <span style={{ fontSize: "13.5px", fontWeight: "800", color: editing ? "#92400e" : "#0f172a" }}>
+                  {editing
+                    ? `Sửa HĐ #${editing.id.substring(0, 6).toUpperCase()} (${totalItemsCount} món)`
+                    : `Giỏ hàng (${totalItemsCount} món)`}
                 </span>
                 {cart.length > 0 && (
                   <button
@@ -1348,6 +1547,14 @@ export default function MobilePOS() {
               <span style={{ fontSize: "11.5px", color: "#64748b", fontWeight: "600" }}>
                 Khách hàng:
               </span>
+              {editing ? (
+                // API sửa hóa đơn chỉ đổi mặt hàng, không đổi khách
+                <span style={{ fontSize: "11.5px", fontWeight: "600", color: "#1e293b" }}>
+                  {customers.find((c) => c.id === selectedCustomerId)?.name ||
+                    editing.customerName ||
+                    "Khách vãng lai"}
+                </span>
+              ) : (
               <select
                 value={selectedCustomerId}
                 onChange={(e) => setSelectedCustomerId(e.target.value)}
@@ -1368,6 +1575,7 @@ export default function MobilePOS() {
                   </option>
                 ))}
               </select>
+              )}
             </div>
 
             {/* Itemized List (Newest first) */}
@@ -1387,7 +1595,13 @@ export default function MobilePOS() {
                 </div>
               ) : (
                 cart.map((item) => {
-                  const itemLineTotal = item.price * item.quantity;
+                  const itemLineDiscount = lineDiscount(item);
+                  const itemLineTotal = item.price * item.quantity - itemLineDiscount;
+                  // Thợ trong hóa đơn cũ có thể không có ca hôm nay → vẫn hiện để không bị đổi nhầm
+                  const staffOptions =
+                    item.staffId && !staffList.some((s) => s.id === item.staffId)
+                      ? [...staffList, { id: item.staffId, name: item.staffName || "Thợ khác" }]
+                      : staffList;
                   return (
                     <div
                       key={item.cartId}
@@ -1408,6 +1622,11 @@ export default function MobilePOS() {
                           </div>
                           <div style={{ fontSize: "11px", color: "#64748b" }}>
                             {formatShortNumber(item.price)}đ
+                            {itemLineDiscount > 0 && (
+                              <span style={{ color: "#ef4444" }}>
+                                {" "}· giảm {formatShortNumber(itemLineDiscount)}đ
+                              </span>
+                            )}
                           </div>
                         </div>
 
@@ -1433,7 +1652,7 @@ export default function MobilePOS() {
                               padding: "2px 4px",
                             }}
                           >
-                            {staffList.map((s) => (
+                            {staffOptions.map((s) => (
                               <option key={s.id} value={s.id}>
                                 {s.name}
                               </option>
@@ -1548,6 +1767,13 @@ export default function MobilePOS() {
                 <span>{formatCurrency(cartSubtotal)}</span>
               </div>
 
+              {itemDiscountTotal > 0 && (
+                <div style={{ display: "flex", justifyContent: "space-between", fontSize: "11.5px", color: "#ef4444" }}>
+                  <span>Giảm trên món (HĐ cũ):</span>
+                  <span>-{formatCurrency(itemDiscountTotal)}</span>
+                </div>
+              )}
+
               {billDiscount > 0 && (
                 <div style={{ display: "flex", justifyContent: "space-between", fontSize: "11.5px", color: "#ef4444" }}>
                   <span>Giảm giá:</span>
@@ -1571,6 +1797,51 @@ export default function MobilePOS() {
               </div>
 
               {/* Action Buttons */}
+              {editing ? (
+                <div style={{ display: "flex", gap: "6px", marginTop: "2px" }}>
+                  <button
+                    onClick={handleCancelEdit}
+                    disabled={isProcessingPayment}
+                    style={{
+                      flex: 1,
+                      minHeight: "44px",
+                      background: "#f1f5f9",
+                      color: "#334155",
+                      border: "1px solid #cbd5e1",
+                      borderRadius: "8px",
+                      fontWeight: 700,
+                      fontSize: "13px",
+                      fontFamily: "inherit",
+                      cursor: "pointer",
+                    }}
+                  >
+                    Hủy sửa
+                  </button>
+                  <button
+                    onClick={handleSaveEdit}
+                    disabled={cart.length === 0 || isProcessingPayment}
+                    style={{
+                      flex: 2,
+                      minHeight: "44px",
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      gap: "6px",
+                      background: cart.length === 0 ? "#e2e8f0" : "#d97706",
+                      color: cart.length === 0 ? "#94a3b8" : "#ffffff",
+                      border: "none",
+                      borderRadius: "8px",
+                      fontWeight: 700,
+                      fontSize: "13px",
+                      fontFamily: "inherit",
+                      cursor: cart.length === 0 ? "not-allowed" : "pointer",
+                    }}
+                  >
+                    <Save size={15} />
+                    <span>{isProcessingPayment ? "Đang lưu..." : "Lưu hóa đơn"}</span>
+                  </button>
+                </div>
+              ) : (
               <div style={{ display: "flex", gap: "6px", marginTop: "2px" }}>
                 <button
                   disabled={cart.length === 0 || isProcessingPayment}
@@ -1661,6 +1932,7 @@ export default function MobilePOS() {
                   <span>In HĐ</span>
                 </button>
               </div>
+              )}
             </div>
           </div>
         </div>

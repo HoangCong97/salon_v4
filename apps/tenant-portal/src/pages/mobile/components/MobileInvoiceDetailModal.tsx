@@ -1,18 +1,21 @@
 import React, { useEffect } from "react";
 import { createPortal } from "react-dom";
-import { Banknote, CreditCard } from "lucide-react";
+import { Banknote, CreditCard, Pencil, Trash2, X } from "lucide-react";
 import { Invoice } from "../../desktop/Invoices/types";
 
 interface MobileInvoiceDetailModalProps {
   invoice: Invoice | null;
   onClose: () => void;
   onDelete?: (invoiceId: string) => void;
+  /** Mở hóa đơn trong POS để sửa (chỉ truyền khi có quyền invoice.edit) */
+  onEdit?: (invoice: Invoice) => void;
 }
 
 export default function MobileInvoiceDetailModal({
   invoice,
   onClose,
   onDelete,
+  onEdit,
 }: MobileInvoiceDetailModalProps) {
   useEffect(() => {
     if (!invoice) return;
@@ -129,7 +132,7 @@ export default function MobileInvoiceDetailModal({
                 color: "var(--text-secondary)",
               }}
             >
-              ✕
+              <X size={18} />
             </button>
           </div>
 
@@ -382,20 +385,76 @@ export default function MobileInvoiceDetailModal({
               gap: "10px",
             }}
           >
+            {onEdit && (
+              <button
+                onClick={() => onEdit(invoice)}
+                style={{
+                  flex: 1,
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  gap: "6px",
+                  padding: "10px",
+                  minHeight: "44px",
+                  border: "none",
+                  borderRadius: "8px",
+                  background: "#2563eb",
+                  color: "#ffffff",
+                  fontWeight: 700,
+                  fontSize: "15px",
+                  fontFamily: "inherit",
+                  cursor: "pointer",
+                }}
+              >
+                <Pencil size={16} />
+                Sửa
+              </button>
+            )}
+
             {onDelete && (
               <button
-                className="btn btn-danger-light"
                 onClick={() => onDelete(invoice.id)}
-                style={{ flex: 1, padding: "10px" }}
+                style={{
+                  flex: 1,
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  gap: "6px",
+                  padding: "10px",
+                  minHeight: "44px",
+                  border: "none",
+                  borderRadius: "8px",
+                  background: "#fee2e2",
+                  color: "#dc2626",
+                  fontWeight: 700,
+                  fontSize: "15px",
+                  fontFamily: "inherit",
+                  cursor: "pointer",
+                }}
               >
-                🗑️ Xóa hóa đơn
+                <Trash2 size={16} />
+                Xóa
               </button>
             )}
 
             <button
-              className="btn btn-secondary"
               onClick={onClose}
-              style={{ flex: 1, padding: "10px" }}
+              style={{
+                flex: 1,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                padding: "10px",
+                minHeight: "44px",
+                border: "1px solid #cbd5e1",
+                borderRadius: "8px",
+                background: "#ffffff",
+                color: "#334155",
+                fontWeight: 700,
+                fontSize: "15px",
+                fontFamily: "inherit",
+                cursor: "pointer",
+              }}
             >
               Đóng
             </button>
