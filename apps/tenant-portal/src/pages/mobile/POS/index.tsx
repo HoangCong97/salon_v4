@@ -17,6 +17,7 @@ import {
   ShoppingCart,
   Pencil,
   Save,
+  Star,
 } from "lucide-react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useAuthStore } from "../../../store/useAuthStore";
@@ -182,6 +183,21 @@ const matchesSearch = (target: string, query: string): boolean => {
   return false;
 };
 
+// Dịch vụ ghim: riêng từng người dùng, lưu ở trình duyệt (localStorage)
+const pinStorageKey = (tenantId?: string | null, userId?: string | null) =>
+  `pos_pins_${tenantId}_${userId}`;
+const pinKeyOf = (type: string, id: string) => `${type}:${id}`;
+const readPins = (key: string): string[] => {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(key) || "[]");
+    return Array.isArray(parsed)
+      ? parsed.filter((x): x is string => typeof x === "string")
+      : [];
+  } catch {
+    return [];
+  }
+};
+
 interface CatalogCardProps {
   item: {
     id: string;
@@ -194,6 +210,10 @@ interface CatalogCardProps {
   onRemoveFromCart: () => void;
   isInCart: boolean;
   cartBadges: React.ReactNode;
+  /** Chế độ chọn ghim: chạm = ghim/bỏ ghim, không thêm vào đơn, tắt nhấn giữ bớt món */
+  pinMode?: boolean;
+  isPinned?: boolean;
+  onTogglePin?: () => void;
 }
 
 function CatalogItemCard({
@@ -202,7 +222,12 @@ function CatalogItemCard({
   onRemoveFromCart,
   isInCart,
   cartBadges,
+  pinMode = false,
+  isPinned = false,
+  onTogglePin,
 }: CatalogCardProps) {
+  // Nhấn giữ để bớt món chỉ áp dụng khi bán hàng bình thường
+  const canLongPressRemove = isInCart && !pinMode;
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isLongPressRef = useRef(false);
   const lastLongPressTimeRef = useRef(0);
@@ -225,7 +250,7 @@ function CatalogItemCard({
         y: e.touches[0].clientY,
       };
     }
-    if (isInCart) {
+    if (canLongPressRemove) {
       setIsPressing(true);
       timerRef.current = setTimeout(() => {
         isLongPressRef.current = true;
@@ -263,7 +288,7 @@ function CatalogItemCard({
     if (e.button !== 0) return;
     isLongPressRef.current = false;
     startCoordsRef.current = { x: e.clientX, y: e.clientY };
-    if (isInCart) {
+    if (canLongPressRemove) {
       setIsPressing(true);
       timerRef.current = setTimeout(() => {
         isLongPressRef.current = true;
@@ -288,12 +313,16 @@ function CatalogItemCard({
       isLongPressRef.current = false;
       return;
     }
+    if (pinMode) {
+      onTogglePin?.();
+      return;
+    }
     onAddToCart();
   };
 
   const handleContextMenu = (e: React.MouseEvent) => {
     e.preventDefault();
-    if (isInCart) {
+    if (canLongPressRemove) {
       lastLongPressTimeRef.current = Date.now();
       isLongPressRef.current = true;
       onRemoveFromCart();
@@ -313,7 +342,10 @@ function CatalogItemCard({
       onContextMenu={handleContextMenu}
       style={{
         background: item.color.bg,
-        border: `1.5px solid ${item.color.border}`,
+        border:
+          pinMode && isPinned
+            ? "2px solid #f59e0b"
+            : `1.5px solid ${item.color.border}`,
         color: item.color.text,
         borderRadius: "8px",
         padding: "0 8px",
@@ -331,8 +363,18 @@ function CatalogItemCard({
         transform: isPressing ? "scale(0.94)" : "none",
       }}
     >
+      {/* Dấu ghim góc trái: rõ khi đang chọn ghim, nhỏ khi bán hàng */}
+      {(pinMode || isPinned) && (
+        <Star
+          size={pinMode ? 14 : 10}
+          fill={isPinned ? "#f59e0b" : "none"}
+          color={isPinned ? "#f59e0b" : "#94a3b8"}
+          style={{ position: "absolute", top: "4px", left: "5px" }}
+        />
+      )}
+
       {/* Absolute top-right corner badge */}
-      {cartBadges && (
+      {!pinMode && cartBadges && (
         <div
           style={{
             position: "absolute",
@@ -546,8 +588,42 @@ export default function MobilePOS() {
   };
 
   // Category & Search Filters in Panel 2 (Referenced from Desktop POS)
+  // Dịch vụ ghim của người đang đăng nhập: luôn xếp lên đầu danh sách.
+  // Thẻ "Ghim" chỉ bật/tắt chế độ chọn ghim.
+  const pinsKey = pinStorageKey(currentTenantId, user?.id);
+  const [pinnedKeys, setPinnedKeys] = useState<string[]>(() => readPins(pinsKey));
+  const [pinEditMode, setPinEditMode] = useState(false);
   const [selectedCategory, setSelectedCategory] = useState<string>("All");
+  useEffect(() => {
+    setPinnedKeys(readPins(pinsKey));
+  }, [pinsKey]);
+  const togglePin = (type: string, id: string) => {
+    const key = pinKeyOf(type, id);
+    setPinnedKeys((prev) => {
+      const next = prev.includes(key)
+        ? prev.filter((k) => k !== key)
+        : [...prev, key];
+      try {
+        localStorage.setItem(pinsKey, JSON.stringify(next));
+      } catch {}
+      return next;
+    });
+  };
   const [searchCatalogQuery, setSearchCatalogQuery] = useState<string>("");
+  // Bật chế độ ghim: hiện toàn bộ dịch vụ. Bấm lại thẻ Ghim hoặc chọn thẻ khác để tắt.
+  const togglePinEdit = () => {
+    if (pinEditMode) {
+      setPinEditMode(false);
+      return;
+    }
+    setPinEditMode(true);
+    setSelectedCategory("All");
+    setSearchCatalogQuery("");
+  };
+  const selectCategory = (category: string) => {
+    setPinEditMode(false);
+    setSelectedCategory(category);
+  };
   const [staffAlert, setStaffAlert] = useState<boolean>(false);
   const [quickToast, setQuickToast] = useState<string | null>(null);
 
@@ -716,6 +792,7 @@ export default function MobilePOS() {
 
   // Filter Catalog Items for Panel 2 (Referenced from Desktop POS)
   const filteredCatalogItems = useMemo(() => {
+    const category = selectedCategory;
     let list: Array<{
       id: string;
       name: string;
@@ -727,10 +804,10 @@ export default function MobilePOS() {
     }> = [];
 
     // 1. Services
-    if (selectedCategory === "All" || selectedCategory.startsWith("Service:")) {
+    if (category === "All" || category.startsWith("Service:")) {
       activeServices.forEach((s) => {
         const catName = s.category?.name || "Dịch vụ";
-        if (selectedCategory === "All" || selectedCategory === `Service:${catName}`) {
+        if (category === "All" || category === `Service:${catName}`) {
           list.push({
             id: s.id,
             name: s.name,
@@ -745,7 +822,7 @@ export default function MobilePOS() {
     }
 
     // 2. Products
-    if (selectedCategory === "All" || selectedCategory === "Product") {
+    if (category === "All" || category === "Product") {
       activeProducts.forEach((p) => {
         list.push({
           id: p.id,
@@ -759,7 +836,7 @@ export default function MobilePOS() {
     }
 
     // 3. Packages
-    if (selectedCategory === "All" || selectedCategory === "Package") {
+    if (category === "All" || category === "Package") {
       activePackages.forEach((pkg) => {
         list.push({
           id: pkg.id,
@@ -781,8 +858,27 @@ export default function MobilePOS() {
       );
     }
 
+    // Món đã ghim lên đầu (theo thứ tự ghim), phần còn lại giữ nguyên thứ tự
+    if (pinnedKeys.length > 0) {
+      const rank = new Map(pinnedKeys.map((k, i) => [k, i]));
+      const pinned = list
+        .filter((i) => rank.has(pinKeyOf(i.type, i.id)))
+        .sort(
+          (a, b) =>
+            rank.get(pinKeyOf(a.type, a.id))! - rank.get(pinKeyOf(b.type, b.id))!,
+        );
+      list = [...pinned, ...list.filter((i) => !rank.has(pinKeyOf(i.type, i.id)))];
+    }
+
     return list;
-  }, [selectedCategory, searchCatalogQuery, activeServices, activeProducts, activePackages]);
+  }, [
+    selectedCategory,
+    searchCatalogQuery,
+    activeServices,
+    activeProducts,
+    activePackages,
+    pinnedKeys,
+  ]);
 
   // Handle Checkout
   const handleCheckout = async (paymentMethod: "CASH" | "BANK_TRANSFER") => {
@@ -1177,18 +1273,43 @@ export default function MobilePOS() {
               msOverflowStyle: "none",
             }}
           >
-            {/* Tất cả */}
+            {/* Ghim (riêng từng người) */}
             <button
-              onClick={() => setSelectedCategory("All")}
+              onClick={togglePinEdit}
+              aria-pressed={pinEditMode}
               style={{
                 height: "30px",
                 padding: "0 12px",
                 borderRadius: "var(--radius-full)",
-                border: selectedCategory === "All" ? "1px solid #2563eb" : "1px solid #e2e8f0",
-                background: selectedCategory === "All" ? "#2563eb" : "#f8fafc",
-                color: selectedCategory === "All" ? "#ffffff" : "#475569",
+                border: pinEditMode ? "1px solid #f59e0b" : "1px solid #fde68a",
+                background: pinEditMode ? "#f59e0b" : "#fffbeb",
+                color: pinEditMode ? "#ffffff" : "#b45309",
                 fontSize: "12px",
-                fontWeight: selectedCategory === "All" ? "700" : "600",
+                fontWeight: 700,
+                cursor: "pointer",
+                whiteSpace: "nowrap",
+                flexShrink: 0,
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "4px",
+              }}
+            >
+              <Star size={12} fill={pinEditMode ? "#ffffff" : "#f59e0b"} />
+              Ghim{pinnedKeys.length > 0 ? ` (${pinnedKeys.length})` : ""}
+            </button>
+
+            {/* Tất cả */}
+            <button
+              onClick={() => selectCategory("All")}
+              style={{
+                height: "30px",
+                padding: "0 12px",
+                borderRadius: "var(--radius-full)",
+                border: selectedCategory === "All" && !pinEditMode ? "1px solid #2563eb" : "1px solid #e2e8f0",
+                background: selectedCategory === "All" && !pinEditMode ? "#2563eb" : "#f8fafc",
+                color: selectedCategory === "All" && !pinEditMode ? "#ffffff" : "#475569",
+                fontSize: "12px",
+                fontWeight: selectedCategory === "All" && !pinEditMode ? "700" : "600",
                 cursor: "pointer",
                 whiteSpace: "nowrap",
                 flexShrink: 0,
@@ -1206,7 +1327,7 @@ export default function MobilePOS() {
               return (
                 <button
                   key={catName}
-                  onClick={() => setSelectedCategory(filterVal)}
+                  onClick={() => selectCategory(filterVal)}
                   style={{
                     height: "30px",
                     padding: "0 12px",
@@ -1230,7 +1351,7 @@ export default function MobilePOS() {
 
             {/* Sản phẩm */}
             <button
-              onClick={() => setSelectedCategory("Product")}
+              onClick={() => selectCategory("Product")}
               style={{
                 height: "30px",
                 padding: "0 12px",
@@ -1252,7 +1373,7 @@ export default function MobilePOS() {
 
             {/* Combo */}
             <button
-              onClick={() => setSelectedCategory("Package")}
+              onClick={() => selectCategory("Package")}
               style={{
                 height: "30px",
                 padding: "0 12px",
@@ -1273,6 +1394,47 @@ export default function MobilePOS() {
             </button>
           </div>
         </div>
+
+        {/* Thanh chế độ chọn ghim */}
+        {pinEditMode && (
+          <div
+            style={{
+              flexShrink: 0,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: "8px",
+              padding: "4px 6px 4px 12px",
+              background: "#fffbeb",
+              borderBottom: "1px solid #fde68a",
+              color: "#92400e",
+              fontSize: "12.5px",
+              fontWeight: 600,
+            }}
+          >
+            <span style={{ display: "flex", alignItems: "center", gap: "6px" }}>
+              <Star size={14} fill="#f59e0b" color="#f59e0b" />
+              Chạm để ghim / bỏ ghim · đã ghim {pinnedKeys.length}
+            </span>
+            <button
+              type="button"
+              onClick={() => setPinEditMode(false)}
+              style={{
+                minHeight: "44px",
+                padding: "0 14px",
+                border: "none",
+                background: "transparent",
+                color: "#b45309",
+                fontWeight: 700,
+                fontSize: "14px",
+                fontFamily: "inherit",
+                cursor: "pointer",
+              }}
+            >
+              Xong
+            </button>
+          </div>
+        )}
 
         {/* 2 Cột Nhiều Dòng, Cuộn dọc: CHỈ HIỆN TÊN VÀ MÀU NHÓM GIỐNG DESKTOP */}
         <div
@@ -1309,10 +1471,14 @@ export default function MobilePOS() {
                   onRemoveFromCart={() => handleRemoveFromCart(item.id, item.name)}
                   isInCart={isInCart}
                   cartBadges={renderItemCartBadges(item.id)}
+                  pinMode={pinEditMode}
+                  isPinned={pinnedKeys.includes(pinKeyOf(item.type, item.id))}
+                  onTogglePin={() => togglePin(item.type, item.id)}
                 />
               );
             })
           )}
+
         </div>
       </div>
 
