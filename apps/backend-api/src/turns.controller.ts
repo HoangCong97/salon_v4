@@ -40,25 +40,10 @@ export class TurnsController {
       const targetDate = getLocalTodayUtc(dateParam);
 
       // Auto-initialization process:
-      // 1. Load staff scheduled for this branch today (shifts not OFF)
-      const scheduledShifts = await prisma.employeeShift.findMany({
-        where: {
-          tenantId,
-          branchId,
-          workDate: targetDate,
-          isOff: false,
-          deletedAt: null,
-        },
-        select: {
-          staffId: true,
-        },
-      });
-
-      let staffIds = scheduledShifts.map((s) => s.staffId);
-
-      // 2. Fallback: If no shifts scheduled, load all active staff assigned to this branch
-      if (staffIds.length === 0) {
-        const branchStaff = await prisma.user.findMany({
+      // 1-2. Nhân viên thuộc chi nhánh đều làm hôm nay — chưa xếp ca nghĩa là làm cả ngày
+      // theo giờ mở/đóng cửa chi nhánh; chỉ loại người được xếp Nghỉ (OFF).
+      const [branchStaff, offShifts] = await Promise.all([
+        prisma.user.findMany({
           where: {
             tenantId,
             deletedAt: null,
@@ -72,9 +57,25 @@ export class TurnsController {
           select: {
             id: true,
           },
-        });
-        staffIds = branchStaff.map((s) => s.id);
-      }
+        }),
+        prisma.employeeShift.findMany({
+          where: {
+            tenantId,
+            branchId,
+            workDate: targetDate,
+            isOff: true,
+            deletedAt: null,
+          },
+          select: {
+            staffId: true,
+          },
+        }),
+      ]);
+
+      const offStaffIds = new Set(offShifts.map((s) => s.staffId));
+      const staffIds = branchStaff
+        .map((s) => s.id)
+        .filter((id) => !offStaffIds.has(id));
 
       // 3. For each staff, ensure EmployeeDailyTurn record exists for targetDate (Optimized)
       const existingTurns = await prisma.employeeDailyTurn.findMany({

@@ -262,16 +262,24 @@ export class DashboardController {
           },
           select: { id: true, status: true, startTime: true },
         }),
-        // Staff Shifts Today
-        prisma.employeeShift.findMany({
+        // Nhân viên trực hôm nay: thuộc chi nhánh và không được xếp Nghỉ
+        // (chưa xếp ca = làm cả ngày theo giờ mở/đóng cửa chi nhánh)
+        prisma.user.findMany({
           where: {
             tenantId,
-            branchId,
             deletedAt: null,
-            workDate: startOfToday,
-            isOff: false,
+            userBranches: { some: { branchId, deletedAt: null } },
+            shifts: {
+              none: {
+                branchId,
+                deletedAt: null,
+                // Cột kiểu DATE lưu ngày theo giờ VN dạng UTC 00:00 (như shifts.controller)
+                workDate: new Date(`${todayStr}T00:00:00.000Z`),
+                isOff: true,
+              },
+            },
           },
-          select: { id: true, staffId: true },
+          select: { id: true },
         }),
         // Low stock count (quantity <= 5)
         prisma.inventory.count({

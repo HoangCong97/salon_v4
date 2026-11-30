@@ -18,6 +18,11 @@ import { useConfirm } from "../../components/desktop/ConfirmDialog";
 import { useToast } from "../../components/desktop/ToastProvider";
 import { api } from "../../utils/apiClient";
 import { queryKeys } from "../../utils/queryKeys";
+import {
+  useBranchHours,
+  formatHourLabel,
+  getMidShiftTime,
+} from "../../hooks/useBranchHours";
 
 interface Staff {
   id: string;
@@ -50,6 +55,8 @@ export default function Shifts() {
   const confirm = useConfirm();
   const toast = useToast();
   const queryClient = useQueryClient();
+  const { openTime, closeTime } = useBranchHours();
+  const midTime = getMidShiftTime(openTime, closeTime);
 
   // Navigation state (Start of the week - Monday)
   const [currentWeekMonday, setCurrentWeekMonday] = useState<Date>(() => {
@@ -184,11 +191,11 @@ export default function Shifts() {
       };
     }
 
-    // 3. Fallback to empty
+    // 3. Chưa xếp ca: mặc định làm cả ngày theo giờ mở/đóng cửa chi nhánh
     return {
-      shiftName: "",
-      startTime: "",
-      endTime: "",
+      shiftName: "Cả Ngày",
+      startTime: openTime,
+      endTime: closeTime,
       isOff: false,
     };
   };
@@ -206,24 +213,24 @@ export default function Shifts() {
       nextShift = {
         ...currentCell,
         shiftName: "Ca Sáng",
-        startTime: "08:00",
-        endTime: "14:30",
+        startTime: openTime,
+        endTime: midTime,
         isOff: false,
       };
     } else if (selectValue === "AFTERNOON") {
       nextShift = {
         ...currentCell,
         shiftName: "Ca Chiều",
-        startTime: "14:30",
-        endTime: "21:00",
+        startTime: midTime,
+        endTime: closeTime,
         isOff: false,
       };
     } else if (selectValue === "FULLDAY") {
       nextShift = {
         ...currentCell,
         shiftName: "Cả Ngày",
-        startTime: "08:00",
-        endTime: "21:00",
+        startTime: openTime,
+        endTime: closeTime,
         isOff: false,
       };
     } else if (selectValue === "OFF") {
@@ -723,28 +730,22 @@ export default function Shifts() {
                             className="excel-select"
                           >
                             <option
-                              value=""
-                              style={{ color: "var(--text-primary)" }}
-                            >
-                              -- Trống --
-                            </option>
-                            <option
                               value="MORNING"
                               style={{ color: "var(--text-primary)" }}
                             >
-                              Ca Sáng (08h-14h30)
+                              {`Ca Sáng (${formatHourLabel(openTime)}-${formatHourLabel(midTime)})`}
                             </option>
                             <option
                               value="AFTERNOON"
                               style={{ color: "var(--text-primary)" }}
                             >
-                              Ca Chiều (14h30-21h)
+                              {`Ca Chiều (${formatHourLabel(midTime)}-${formatHourLabel(closeTime)})`}
                             </option>
                             <option
                               value="FULLDAY"
                               style={{ color: "var(--text-primary)" }}
                             >
-                              Cả Ngày (08h-21h)
+                              {`Cả Ngày (${formatHourLabel(openTime)}-${formatHourLabel(closeTime)})`}
                             </option>
                             <option
                               value="OFF"
@@ -810,6 +811,9 @@ export default function Shifts() {
             </li>
             <li>
               Chọn ca trực tương ứng từ dropdown trong từng ô của ngày làm việc.
+              Ô chưa xếp mặc định là <strong>Cả Ngày</strong> theo giờ mở/đóng
+              cửa của chi nhánh ({formatHourLabel(openTime)}-
+              {formatHourLabel(closeTime)}).
             </li>
             <li>
               Bấm <strong>Sao chép tuần trước</strong> để nhanh chóng copy ca
