@@ -103,6 +103,8 @@ interface AuthState {
   setRole: (role: UserRole) => void | Promise<void>;
   setBranch: (branchId: string) => void;
   setTenant: (tenantId: string) => Promise<void>;
+  /** Tải lại danh sách chi nhánh từ API, giữ chi nhánh đang chọn nếu nó vẫn còn */
+  refreshBranches: () => Promise<void>;
   initializeSession: () => Promise<void>;
   setBrandInfo: (brandName: string | null, logoUrl: string | null) => void;
   fetchBrandInfo: () => Promise<void>;
@@ -471,6 +473,41 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         currentBranchId: null,
         isLoading: false,
       });
+    }
+  },
+
+  refreshBranches: async () => {
+    const { currentTenantId, currentBranchId, user } = get();
+    if (!currentTenantId || !user) return;
+    try {
+      const res = await authFetch(
+        `${getApiBaseUrl()}/tenants/${currentTenantId}/branches`,
+      );
+      // Lỗi mạng / API: giữ nguyên danh sách đang lưu, không làm mất chi nhánh đang chọn
+      if (!res.ok) return;
+      const branchData = await res.json();
+      if (!Array.isArray(branchData)) return;
+      const branches: BranchInfo[] = branchData.map((b: any) => ({
+        id: b.id,
+        name: b.name,
+        address: b.address || "",
+      }));
+      const branchId = branches.some((b) => b.id === currentBranchId)
+        ? currentBranchId
+        : (branches[0]?.id ?? null);
+
+      localStorage.setItem("branches", JSON.stringify(branches));
+      sessionStorage.setItem("branches", JSON.stringify(branches));
+      if (branchId) {
+        localStorage.setItem("branchId", branchId);
+        sessionStorage.setItem("branchId", branchId);
+      } else {
+        localStorage.removeItem("branchId");
+        sessionStorage.removeItem("branchId");
+      }
+      set({ branches, currentBranchId: branchId });
+    } catch (e) {
+      console.warn("Không tải lại được danh sách chi nhánh:", e);
     }
   },
 
