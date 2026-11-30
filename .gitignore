@@ -98,3 +98,6 @@ Desktop.ini
 # SQLite databases
 *.db
 *.db-journal
+
+# Dữ liệu khách hàng xuất từ hệ thống cũ (có SĐT thật) — không commit
+/import-data/
