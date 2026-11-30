@@ -70,6 +70,7 @@ Quy ước **thực tế** (làm theo code xung quanh):
 - Controller đặt phẳng trong `src/*.controller.ts`, gọi trực tiếp `prisma` từ `@salon/database`, đăng ký trong `app.module.ts`. Chưa có tầng service/repository/DTO, chưa cài `class-validator` — không tự dựng kiến trúc mới cho một thay đổi nhỏ.
 - Lỗi: ném `HttpException` với thông báo tiếng Việt; trong `catch` phải `if (error instanceof HttpException) throw error;` trước khi bọc lỗi 500, để không biến 400/404 thành 500.
 - Giờ Việt Nam: lưu UTC, tính khoảng ngày/tháng theo `+07:00` (xem `reports.controller.ts`).
+- API danh sách có thể lớn dần: lọc + phân trang ở server theo **`docs/api-list-convention.md`** (`limit/cursor/from/to` → `{ items, nextCursor }`, tổng hợp qua `…/summary`, helper `src/list-query.ts`). Không thêm endpoint trả toàn bộ bảng rồi lọc trên client.
 - Ghi nhật ký & thông báo qua `src/system-log.ts`: `writeAuditLog(...)` cho thao tác quan trọng (đăng nhập, đổi gói, duyệt hóa đơn, sửa cấu hình…), `createNotification(gateway, ...)` cho thông báo (tenantId `null` = Super Admin).
 - WebSocket (`notification.gateway.ts`): `broadcastToTenant(tenantId, …)` cho sự kiện của một salon; `broadcast(event, data, tenantId?)` chỉ tới Super Admin + đúng salon liên quan. **Không** phát dữ liệu của salon này tới salon khác. Sự kiện tenant-portal lắng nghe nằm trong `hooks/useWebSocketSync.ts`.
 

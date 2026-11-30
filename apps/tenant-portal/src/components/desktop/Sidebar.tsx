@@ -218,26 +218,28 @@ export default function Sidebar({ collapsed, setCollapsed }: SidebarProps) {
     }
   });
 
-  // Fetch invoices to count today's invoices
-  const { data: invoices } = useQuery<any[]>({
-    queryKey: queryKeys.invoices.list(currentTenantId!, currentBranchId!),
+  // Đếm hóa đơn hôm nay bằng API tổng hợp (không tải cả danh sách hóa đơn)
+  const todayStr = (() => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  })();
+  const todayFilter = useMemo(
+    () => ({ from: todayStr, to: todayStr }),
+    [todayStr],
+  );
+  const { data: todaySummary } = useQuery<{ invoiceCount: number }>({
+    queryKey: queryKeys.invoices.summary(
+      currentTenantId!,
+      currentBranchId!,
+      todayFilter,
+    ),
     queryFn: () =>
       api.get(
-        `/tenants/${currentTenantId}/branches/${currentBranchId}/invoices`,
+        `/tenants/${currentTenantId}/branches/${currentBranchId}/invoices/summary?from=${todayStr}&to=${todayStr}`,
       ),
     enabled: !!currentTenantId && !!currentBranchId,
   });
-
-  const todayInvoiceCount = useMemo(() => {
-    if (!invoices) return 0;
-    const d = new Date();
-    const todayStr = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-    return invoices.filter((inv) => {
-      const dateObj = new Date(inv.createdAt);
-      const invDateStr = `${dateObj.getFullYear()}-${String(dateObj.getMonth() + 1).padStart(2, "0")}-${String(dateObj.getDate()).padStart(2, "0")}`;
-      return invDateStr === todayStr;
-    }).length;
-  }, [invoices]);
+  const todayInvoiceCount = todaySummary?.invoiceCount ?? 0;
 
   const menuItems = [
     {

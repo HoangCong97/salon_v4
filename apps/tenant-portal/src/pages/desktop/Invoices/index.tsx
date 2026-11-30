@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useCallback } from "react";
 import { useNavigate } from "react-router-dom";
 
 import { InvoiceSummary } from "./InvoiceSummary";
@@ -35,12 +35,15 @@ export default function Invoices() {
     setOrderSource,
     selectedInvoice,
     setSelectedInvoice,
-    resolvedInvoices,
     filteredInvoices,
     summaryStats,
     datePreset,
     handlePresetChange,
     handleDeleteInvoice,
+    hasNextPage,
+    isFetchingNextPage,
+    fetchNextPage,
+    isRefetching,
   } = useInvoices();
 
   const navigate = useNavigate();
@@ -48,14 +51,22 @@ export default function Invoices() {
   const canEdit = hasPermission("invoice.edit");
   const canDelete = hasPermission("invoice.delete");
 
-  const handleEditInvoiceClick = (invoice: any) => {
-    navigate("/pos", { state: { editInvoice: invoice } });
-    handleCloseModal();
-  };
-
-  const handleCloseModal = () => {
+  // Giữ hàm ổn định giữa các lần render để các dòng bảng (React.memo) không vẽ lại
+  const handleCloseModal = useCallback(() => {
     setSelectedInvoice(null);
-  };
+  }, [setSelectedInvoice]);
+
+  const handleEditInvoiceClick = useCallback(
+    (invoice: any) => {
+      navigate("/pos", { state: { editInvoice: invoice } });
+      setSelectedInvoice(null);
+    },
+    [navigate, setSelectedInvoice],
+  );
+
+  const handleLoadMore = useCallback(() => {
+    fetchNextPage();
+  }, [fetchNextPage]);
 
   if (loading) {
     return <LoadingState text="Đang tải lịch sử hóa đơn..." />;
@@ -101,18 +112,20 @@ export default function Invoices() {
           invoices={filteredInvoices}
           activeStaff={activeStaff}
           customers={customers}
-          onViewDetail={(inv) => {
-            setSelectedInvoice(inv);
-          }}
+          onViewDetail={setSelectedInvoice}
           onEditInvoice={handleEditInvoiceClick}
           onDeleteInvoice={handleDeleteInvoice}
           canEdit={canEdit}
           canDelete={canDelete}
+          hasNextPage={hasNextPage}
+          isFetchingNextPage={isFetchingNextPage}
+          onLoadMore={handleLoadMore}
         />
 
         {/* Footer */}
         <div className="table-panel-footer">
-          Hiển thị {filteredInvoices.length}/{resolvedInvoices.length} hóa đơn
+          Đã tải {filteredInvoices.length}/{summaryStats.invoiceCount} hóa đơn
+          {isRefetching && " · Đang cập nhật..."}
         </div>
       </div>
 

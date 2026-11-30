@@ -1,21 +1,54 @@
-import React, { useState, useMemo } from "react";
-import { Filter, Banknote, CreditCard, Search } from "lucide-react";
+import React, { useState, useMemo, useEffect, useRef } from "react";
+import {
+  Filter,
+  Banknote,
+  CreditCard,
+  Search,
+  ReceiptText,
+  Loader2,
+} from "lucide-react";
 import { Invoice } from "../../desktop/Invoices/types";
 import MultiStaffAvatar from "./MultiStaffAvatar";
+
+type PaymentFilter = "ALL" | "CASH" | "BANK_TRANSFER";
+
+/**
+ * Chế độ server (docs/api-list-convention.md): tìm kiếm/lọc do server xử lý,
+ * danh sách tải dần khi cuộn. Không truyền → lọc trên client như trước (vd. modal Doanh thu theo ngày).
+ */
+export interface MobileInvoiceListServerMode {
+  searchQuery: string;
+  setSearchQuery: (q: string) => void;
+  paymentMethod: PaymentFilter;
+  setPaymentMethod: (m: PaymentFilter) => void;
+  /** Tổng số hóa đơn khớp bộ lọc (từ /summary) */
+  totalCount: number;
+  /** Số HĐ + doanh thu đủ của từng ngày (từ /daily-summary), key yyyy-MM-dd */
+  dayTotals?: Map<string, { count: number; totalNet: number }>;
+  hasNextPage: boolean;
+  isFetchingNextPage: boolean;
+  onLoadMore: () => void;
+}
 
 interface MobileInvoiceListProps {
   invoices: Invoice[];
   isLoading?: boolean;
   onSelectInvoice: (invoice: Invoice) => void;
+  server?: MobileInvoiceListServerMode;
 }
 
 export default function MobileInvoiceList({
   invoices,
   isLoading = false,
   onSelectInvoice,
+  server,
 }: MobileInvoiceListProps) {
-  const [searchQuery, setSearchQuery] = useState("");
-  const [filterPayment, setFilterPayment] = useState<"ALL" | "CASH" | "BANK_TRANSFER">("ALL");
+  const [localSearch, setLocalSearch] = useState("");
+  const [localPayment, setLocalPayment] = useState<PaymentFilter>("ALL");
+  const searchQuery = server ? server.searchQuery : localSearch;
+  const setSearchQuery = server ? server.setSearchQuery : setLocalSearch;
+  const filterPayment = server ? server.paymentMethod : localPayment;
+  const setFilterPayment = server ? server.setPaymentMethod : setLocalPayment;
   const [showFilters, setShowFilters] = useState(false);
 
   const formatShortCurrency = (val: number) => {
@@ -26,6 +59,8 @@ export default function MobileInvoiceList({
 
   // Filter invoices based on search & payment method
   const filteredList = useMemo(() => {
+    // Chế độ server: dữ liệu đã được lọc sẵn
+    if (server) return invoices;
     return invoices.filter((inv) => {
       // Payment method match
       if (filterPayment !== "ALL" && inv.paymentMethod !== filterPayment) {
@@ -54,7 +89,7 @@ export default function MobileInvoiceList({
 
       return true;
     });
-  }, [invoices, filterPayment, searchQuery]);
+  }, [server, invoices, filterPayment, searchQuery]);
 
   // Group invoices into date sections for Sticky Section Headers
   const groupedSections = useMemo(() => {
@@ -135,15 +170,41 @@ export default function MobileInvoiceList({
         }
       }
 
+      // Ngày mới tải một phần: lấy số liệu đủ của ngày từ server
+      const dayTotal = server?.dayTotals?.get(key);
       return {
         dateKey: key,
         title,
-        count: group.invoices.length,
-        totalNet: group.totalNet,
+        count: dayTotal?.count ?? group.invoices.length,
+        totalNet: dayTotal?.totalNet ?? group.totalNet,
         invoices: group.invoices,
       };
     });
-  }, [filteredList]);
+  }, [filteredList, server?.dayTotals]);
+
+  // Tự tải trang sau khi cuộn gần cuối danh sách
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const sentinelRef = useRef<HTMLDivElement>(null);
+  // Đổi từ khóa / bộ lọc → kết quả mới, cuộn về đầu danh sách
+  useEffect(() => {
+    if (scrollRef.current) scrollRef.current.scrollTop = 0;
+  }, [searchQuery, filterPayment]);
+
+  const canLoadMore = !!server?.hasNextPage;
+  const fetchingMore = !!server?.isFetchingNextPage;
+  const onLoadMore = server?.onLoadMore;
+  useEffect(() => {
+    const el = sentinelRef.current;
+    if (!el || !canLoadMore || !onLoadMore) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[0].isIntersecting && !fetchingMore) onLoadMore();
+      },
+      { root: scrollRef.current, rootMargin: "400px" },
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [canLoadMore, fetchingMore, onLoadMore]);
 
   return (
     <div
@@ -185,7 +246,7 @@ export default function MobileInvoiceList({
               color: "#1e293b",
             }}
           >
-            Danh sách hóa đơn ({filteredList.length})
+            Danh sách hóa đơn ({server ? server.totalCount : filteredList.length})
           </div>
 
           {/* Toggle Filter Button */}
@@ -320,6 +381,7 @@ export default function MobileInvoiceList({
 
       {/* Invoice Cards Area matching Image 2 */}
       <div
+        ref={scrollRef}
         style={{
           flexGrow: 1,
           overflowY: "auto",
@@ -357,7 +419,7 @@ export default function MobileInvoiceList({
               padding: "30px 0",
             }}
           >
-            <span style={{ fontSize: "28px" }}>📜</span>
+            <ReceiptText size={28} strokeWidth={1.5} />
             <span>Không tìm thấy hóa đơn nào</span>
           </div>
         ) : (
@@ -585,6 +647,22 @@ export default function MobileInvoiceList({
               </div>
             </div>
           ))
+        )}
+        {(canLoadMore || fetchingMore) && (
+          <div
+            ref={sentinelRef}
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: "6px",
+              padding: "14px 0",
+              color: "var(--text-secondary)",
+              fontSize: "12px",
+            }}
+          >
+            <Loader2 size={14} className="animate-spin" /> Đang tải thêm...
+          </div>
         )}
       </div>
     </div>

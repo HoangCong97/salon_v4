@@ -19,58 +19,217 @@ import {
 } from "@salon/shared-types";
 import { NotificationGateway } from "./notification.gateway";
 import { assertInList } from "./prisma-errors";
+import {
+  afterCursorWhere,
+  decodeCursor,
+  isPagedRequest,
+  parseLimit,
+  toPage,
+  vnDateRange,
+} from "./list-query";
+
+/** Bộ lọc danh sách hóa đơn — dùng chung cho danh sách phân trang và /summary */
+interface InvoiceListQuery {
+  limit?: string;
+  cursor?: string;
+  from?: string;
+  to?: string;
+  staffId?: string;
+  customerId?: string;
+  paymentMethod?: string;
+  orderSource?: string; // WALK_IN | BOOKING
+  q?: string; // tìm theo tên/SĐT khách, tên thợ, tên dịch vụ/sản phẩm/gói
+}
+
+const INVOICE_LIST_INCLUDE = {
+  customer: { select: { id: true, name: true, phone: true } },
+  cashier: { select: { id: true, name: true, avatar: true } },
+  items: {
+    include: {
+      stylist: { select: { id: true, name: true, avatar: true } },
+    },
+  },
+};
+
+// Chưa có cột order_source: hóa đơn gắn lịch hẹn = đặt online
+function withOrderSource<T extends { bookingId: string | null }>(inv: T) {
+  return { ...inv, orderSource: inv.bookingId ? "BOOKING" : "WALK_IN" };
+}
+
+/** Điều kiện tìm kiếm tự do. Tên mặt hàng không lưu trên invoice_items nên tra id từ danh mục trước. */
+async function buildSearchWhere(tenantId: string, raw?: string) {
+  const term = raw?.trim();
+  if (!term) return {};
+  const contains = { contains: term, mode: "insensitive" as const };
+  const byName = { tenantId, deletedAt: null, name: contains };
+  const [services, inventories, packages] = await Promise.all([
+    prisma.service.findMany({ where: byName, select: { id: true } }),
+    prisma.inventory.findMany({ where: byName, select: { id: true } }),
+    prisma.servicePackage.findMany({ where: byName, select: { id: true } }),
+  ]);
+  const itemIds = [...services, ...inventories, ...packages].map((x) => x.id);
+  return {
+    OR: [
+      { customer: { name: contains } },
+      { customer: { phone: { contains: term } } },
+      { items: { some: { deletedAt: null, stylist: { name: contains } } } },
+      ...(itemIds.length
+        ? [{ items: { some: { deletedAt: null, itemId: { in: itemIds } } } }]
+        : []),
+    ],
+  };
+}
+
+async function buildInvoiceWhere(
+  tenantId: string,
+  branchId: string,
+  q: InvoiceListQuery,
+) {
+  if (q.paymentMethod) {
+    assertInList(q.paymentMethod, INVOICE_PAYMENT_METHODS, "Phương thức thanh toán");
+  }
+  if (q.orderSource) {
+    assertInList(q.orderSource, ["WALK_IN", "BOOKING"], "Nguồn đơn");
+  }
+  const search = await buildSearchWhere(tenantId, q.q);
+  return {
+    ...search,
+    tenantId,
+    branchId,
+    deletedAt: null,
+    createdAt: vnDateRange(q.from, q.to),
+    ...(q.customerId ? { customerId: q.customerId } : {}),
+    ...(q.paymentMethod ? { paymentMethod: q.paymentMethod } : {}),
+    ...(q.orderSource === "BOOKING" ? { bookingId: { not: null } } : {}),
+    ...(q.orderSource === "WALK_IN" ? { bookingId: null } : {}),
+    ...(q.staffId
+      ? { items: { some: { staffId: q.staffId, deletedAt: null } } }
+      : {}),
+  };
+}
 
 @Controller("api/tenants/:tenantId/branches/:branchId/invoices")
 export class InvoiceController {
   constructor(private readonly notificationGateway: NotificationGateway) {}
 
-  // 1. GET ALL INVOICES FOR A BRANCH
+  // 1. GET INVOICES FOR A BRANCH
+  // Có limit/cursor/from/to → trả trang { items, nextCursor } (docs/api-list-convention.md).
+  // Không tham số → trả toàn bộ (cách cũ, còn dùng ở mobile) — sẽ bỏ khi mọi màn hình chuyển sang phân trang.
   @Get()
   async getInvoices(
     @Param("tenantId") tenantId: string,
     @Param("branchId") branchId: string,
+    @Query() query: InvoiceListQuery,
   ) {
     try {
-      return await prisma.invoice.findMany({
-        where: {
-          tenantId,
-          branchId,
-          deletedAt: null,
-        },
-        include: {
-          customer: {
-            select: {
-              id: true,
-              name: true,
-              phone: true,
-            },
+      if (isPagedRequest(query as Record<string, unknown>)) {
+        const limit = parseLimit(query.limit);
+        const cursor = decodeCursor(query.cursor);
+        const rows = await prisma.invoice.findMany({
+          where: {
+            AND: [
+              await buildInvoiceWhere(tenantId, branchId, query),
+              afterCursorWhere(cursor),
+            ],
           },
-          cashier: {
-            select: {
-              id: true,
-              name: true,
-              avatar: true,
-            },
-          },
-          items: {
-            include: {
-              stylist: {
-                select: {
-                  id: true,
-                  name: true,
-                  avatar: true,
-                },
-              },
-            },
-          },
-        },
-        orderBy: {
-          createdAt: "desc",
-        },
+          include: INVOICE_LIST_INCLUDE,
+          orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+          take: limit + 1,
+        });
+        const page = toPage(rows, limit);
+        return { ...page, items: page.items.map(withOrderSource) };
+      }
+
+      const all = await prisma.invoice.findMany({
+        where: { tenantId, branchId, deletedAt: null },
+        include: INVOICE_LIST_INCLUDE,
+        orderBy: { createdAt: "desc" },
       });
+      return all.map(withOrderSource);
     } catch (error) {
+      if (error instanceof HttpException) throw error;
       throw new HttpException(
         `Failed to fetch invoices: ${(error as any).message}`,
+        HttpStatus.INTERNAL_SERVER_ERROR,
+      );
+    }
+  }
+
+  // 1b. TỔNG HỢP theo cùng bộ lọc với danh sách (tính trong DB, không phụ thuộc trang đang tải)
+  @Get("summary")
+  async getInvoiceSummary(
+    @Param("tenantId") tenantId: string,
+    @Param("branchId") branchId: string,
+    @Query() query: InvoiceListQuery,
+  ) {
+    try {
+      const groups = await prisma.invoice.groupBy({
+        by: ["paymentMethod"],
+        where: await buildInvoiceWhere(tenantId, branchId, query),
+        _sum: { finalAmount: true },
+        _count: { _all: true },
+      });
+      let totalRevenue = 0;
+      let cashRevenue = 0;
+      let invoiceCount = 0;
+      for (const g of groups) {
+        const sum = Number(g._sum.finalAmount ?? 0);
+        totalRevenue += sum;
+        invoiceCount += g._count._all;
+        if (g.paymentMethod === "CASH") cashRevenue += sum;
+      }
+      return {
+        invoiceCount,
+        totalRevenue,
+        cashRevenue,
+        // Giống cách tính cũ trên màn hình: mọi phương thức khác tiền mặt
+        transferRevenue: totalRevenue - cashRevenue,
+      };
+    } catch (error) {
+      if (error instanceof HttpException) throw error;
+      throw new HttpException(
+        `Lỗi tổng hợp hóa đơn: ${(error as any).message}`,
+        HttpStatus.INTERNAL_SERVER_ERROR,
+      );
+    }
+  }
+
+  // 1c. TỔNG HỢP THEO NGÀY (giờ VN) — cho tiêu đề nhóm ngày của danh sách cuộn vô hạn.
+  // Bắt buộc from/to (client truyền khoảng ngày đang hiển thị) để không quét cả bảng.
+  @Get("daily-summary")
+  async getInvoiceDailySummary(
+    @Param("tenantId") tenantId: string,
+    @Param("branchId") branchId: string,
+    @Query() query: InvoiceListQuery,
+  ) {
+    try {
+      if (!query.from || !query.to) {
+        throw new HttpException(
+          "from và to là bắt buộc",
+          HttpStatus.BAD_REQUEST,
+        );
+      }
+      const rows = await prisma.invoice.findMany({
+        where: await buildInvoiceWhere(tenantId, branchId, query),
+        select: { createdAt: true, finalAmount: true },
+      });
+      const byDay = new Map<string, { count: number; totalNet: number }>();
+      for (const r of rows) {
+        const day = new Date(r.createdAt.getTime() + 7 * 3600 * 1000)
+          .toISOString()
+          .slice(0, 10);
+        const agg = byDay.get(day) ?? { count: 0, totalNet: 0 };
+        agg.count += 1;
+        agg.totalNet += Number(r.finalAmount);
+        byDay.set(day, agg);
+      }
+      return Array.from(byDay, ([date, v]) => ({ date, ...v })).sort((a, b) =>
+        b.date.localeCompare(a.date),
+      );
+    } catch (error) {
+      if (error instanceof HttpException) throw error;
+      throw new HttpException(
+        `Lỗi tổng hợp theo ngày: ${(error as any).message}`,
         HttpStatus.INTERNAL_SERVER_ERROR,
       );
     }
