@@ -19,6 +19,7 @@ import {
 } from "@salon/shared-types";
 import { NotificationGateway } from "./notification.gateway";
 import { assertInList } from "./prisma-errors";
+import { deleteOldFile } from "./file-utils";
 import {
   afterCursorWhere,
   decodeCursor,
@@ -574,6 +575,64 @@ export class InvoiceController {
       if (error instanceof HttpException) throw error;
       throw new HttpException(
         `Failed to update invoice: ${(error as any).message}`,
+        HttpStatus.INTERNAL_SERVER_ERROR,
+      );
+    }
+  }
+
+  // 3b. GẮN / GỠ ẢNH GIAO DỊCH (ảnh chuyển khoản, biên lai) — ảnh đã upload qua /tenants/:tenantId/upload (category "transactions")
+  @Put(":invoiceId/transaction-image")
+  async updateTransactionImage(
+    @Param("tenantId") tenantId: string,
+    @Param("branchId") branchId: string,
+    @Param("invoiceId") invoiceId: string,
+    @Headers("x-user-id") senderId: string,
+    @Body() body: { imageUrl?: string | null },
+  ) {
+    try {
+      const imageUrl = body?.imageUrl ?? null;
+      if (imageUrl !== null) {
+        // Chỉ nhận ảnh nằm trong thư mục giao dịch của chính salon này
+        if (
+          typeof imageUrl !== "string" ||
+          imageUrl.length > 1000 ||
+          !/^https?:\/\//i.test(imageUrl) ||
+          !imageUrl.includes(`/${tenantId}/transactions/`)
+        ) {
+          throw new HttpException(
+            "Đường dẫn ảnh giao dịch không hợp lệ",
+            HttpStatus.BAD_REQUEST,
+          );
+        }
+      }
+
+      const existing = await prisma.invoice.findFirst({
+        where: { id: invoiceId, tenantId, branchId, deletedAt: null },
+        select: { id: true, imageTransaction: true },
+      });
+      if (!existing) {
+        throw new HttpException("Không tìm thấy hóa đơn", HttpStatus.NOT_FOUND);
+      }
+
+      await prisma.invoice.update({
+        where: { id: invoiceId },
+        data: { imageTransaction: imageUrl },
+      });
+
+      if (existing.imageTransaction && existing.imageTransaction !== imageUrl) {
+        await deleteOldFile(existing.imageTransaction);
+      }
+
+      this.notificationGateway.broadcastToTenant(tenantId, "invoices.updated", {
+        branchId,
+        senderId,
+      });
+
+      return { id: invoiceId, imageTransaction: imageUrl };
+    } catch (error) {
+      if (error instanceof HttpException) throw error;
+      throw new HttpException(
+        `Failed to update transaction image: ${(error as any).message}`,
         HttpStatus.INTERNAL_SERVER_ERROR,
       );
     }

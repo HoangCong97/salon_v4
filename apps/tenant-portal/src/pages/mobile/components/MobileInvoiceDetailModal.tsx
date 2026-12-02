@@ -2,6 +2,7 @@ import React, { useEffect } from "react";
 import { createPortal } from "react-dom";
 import { Banknote, CreditCard, Pencil, Trash2, X } from "lucide-react";
 import { Invoice } from "../../desktop/Invoices/types";
+import InvoiceTransactionImage from "./InvoiceTransactionImage";
 
 interface MobileInvoiceDetailModalProps {
   invoice: Invoice | null;
@@ -182,7 +183,9 @@ export default function MobileInvoiceDetailModal({
               <span style={{ color: "var(--text-secondary)", fontSize: "11px" }}>
                 Thanh toán
               </span>
-              <div>
+              <div
+                style={{ display: "flex", alignItems: "center", gap: "4px" }}
+              >
                 <span
                   className={`badge ${
                     invoice.paymentMethod === "CASH"
@@ -208,6 +211,7 @@ export default function MobileInvoiceDetailModal({
                     </>
                   )}
                 </span>
+                <InvoiceTransactionImage invoice={invoice} />
               </div>
             </div>
 

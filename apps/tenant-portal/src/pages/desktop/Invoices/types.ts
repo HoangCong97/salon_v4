@@ -59,6 +59,8 @@ export interface Invoice {
   totalPrice?: number;
   discountAmount: number;
   finalAmount: number;
+  /** Ảnh giao dịch (chuyển khoản/biên lai) đính kèm hóa đơn */
+  imageTransaction?: string | null;
   createdAt: string;
   items: InvoiceItem[];
 }
